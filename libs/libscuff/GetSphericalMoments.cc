@@ -130,6 +130,7 @@ void GetSphericalMoments(RWGGeometry *G, int ns,
   cdouble EpsRel, MuRel;
   G->RegionMPs[EXTERIOR_REGION]->GetEpsMu(Omega, &EpsRel, &MuRel);
   cdouble k2 = EpsRel*MuRel*Omega*Omega, k=sqrt(k2);
+  cdouble Z  = ZVAC * sqrt(MuRel / EpsRel);
 
   /***************************************************************/
   /* set environment variable SCUFF_SPHERICAL_SINGLETHREADED=1   */
@@ -188,8 +189,8 @@ void GetSphericalMoments(RWGGeometry *G, int ns,
      for(int nlm=0; nlm<NumLMs; nlm++)
       { 
         cdouble MdotB = Integral[2*nlm+0], NdotB = Integral[2*nlm+1];
-        PartialMoments[nt]->AddEntry(2*nlm+0, -1.0*k2*(ZVAC*kAlpha*MdotB - nAlpha*NdotB));
-        PartialMoments[nt]->AddEntry(2*nlm+1, -1.0*k2*(ZVAC*kAlpha*NdotB + nAlpha*MdotB));
+        PartialMoments[nt]->AddEntry(2*nlm+0, -1.0*k2*(Z*kAlpha*MdotB - nAlpha*NdotB));
+        PartialMoments[nt]->AddEntry(2*nlm+1, -1.0*k2*(Z*kAlpha*NdotB + nAlpha*MdotB));
       }
    }
 
