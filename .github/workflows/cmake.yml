@@ -71,7 +71,8 @@ jobs:
         run: |
           cmake --build build -j "$(nproc)" \
             --target scuff-unit-tests scuff-typed-cli-tests \
-                     scuff-geometry-tests scuff-scatter scuff-tmatrix
+                     scuff-geometry-tests scuff-mesh-parser-tests \
+                     scuff-scatter scuff-tmatrix
 
       - name: Unit tests
         env:
@@ -79,7 +80,7 @@ jobs:
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: |
           ctest --test-dir build --output-on-failure \
-            -R '^(UnitTests|TypedCli|Geometry)$'
+            -R '^(UnitTests|TypedCli|Geometry|MeshParser)$'
 
       - name: Smoke tests
         env:

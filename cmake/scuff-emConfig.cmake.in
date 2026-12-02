@@ -19,6 +19,10 @@ if(@USE_OPENMP@)
   find_dependency(OpenMP COMPONENTS CXX)
 endif()
 
+if(@SCUFF_GMSH_FOUND_VIA_CONFIG@)
+  find_dependency(gmsh CONFIG)
+endif()
+
 include("${CMAKE_CURRENT_LIST_DIR}/scuff-emTargets.cmake")
 
 check_required_components(scuff-em)

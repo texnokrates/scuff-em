@@ -246,59 +246,59 @@ class RWGSurface
 
 //  private:
 
-   /*--------------------------------------------------------------*/
-   /*- private data fields  ---------------------------------------*/
-   /*--------------------------------------------------------------*/
-   char *RegionLabels[2];          /* names of the regions on either side of the surface */
-   int RegionIndices[2];           /* indices of the two regions within the RWGGeometry list of Regions */
-   bool IsPEC;                     /* =1 if this is a simple PEC object */
-   bool IsObject;                  /* =1 if we came from an OBJECT...ENDOBJECT section */
+   /*--------------------------------------------------------------*/ 
+   /*- private data fields  ---------------------------------------*/ 
+   /*--------------------------------------------------------------*/ 
+   char *RegionLabels[2] = {nullptr, nullptr}; /* names of the regions on either side of the surface */
+   int RegionIndices[2] = {0, 0};  /* indices of the two regions within the RWGGeometry list of Regions */
+   bool IsPEC = true;              /* =1 if this is a simple PEC object */
+   bool IsObject = false;          /* =1 if we came from an OBJECT...ENDOBJECT section */
                                    /** =0 if we came from a SURFACE...ENDSURFACE section
                                     */
 
-   double *Vertices;               /* Vertices[3*n,3*n+1,3*n+2]=nth vertex coords */
-   RWGPanel **Panels;              /* array of pointers to panels         */
-   RWGEdge **Edges;                /* array of pointers to interior edges */
-   RWGEdge **HalfRWGEdges;         /* array of pointers to exterior edges plus interior edges with half-RWG functions*/
-   int IsClosed;                   /* = 1 for a closed surface, 0 for an open surface */
-   double RMax[3], RMin[3];        /* bounding box corners */
+   double *Vertices = nullptr;     /* Vertices[3*n,3*n+1,3*n+2]=nth vertex coords */
+   RWGPanel **Panels = nullptr;    /* array of pointers to panels         */
+   RWGEdge **Edges = nullptr;      /* array of pointers to interior edges */
+   RWGEdge **HalfRWGEdges = nullptr; /* array of pointers to exterior edges plus interior edges with half-RWG functions*/
+   int IsClosed = 0;               /* = 1 for a closed surface, 0 for an open surface */
+   double RMax[3] = {0.0, 0.0, 0.0}, RMin[3] = {0.0, 0.0, 0.0}; /* bounding box corners */
 
-   double tolVecClose;             /* absolute tolerance for VecClose */
+   double tolVecClose = 0.0;       /* absolute tolerance for VecClose */
 
-   int NumVertices;                /* number of vertices in mesh  */
-   int NumInteriorVertices;        /* number of interior vertices */
-   int NumRefPts;                  /* number of vertices used as reference points */
+   int NumVertices = 0;            /* number of vertices in mesh  */
+   int NumInteriorVertices = 0;    /* number of interior vertices */
+   int NumRefPts = 0;              /* number of vertices used as reference points */
 
-   int NumEdges;                   /* number of interior edges     */
-   int NumExteriorEdges;           /* number of exterior edges     */
-   int NumHalfRWGEdges;            /* =NumExteriorEdges unless point RF ports are present */
-   int NumTotalEdges;              /* NumEdges + NumHalfRWGEdges   */
+   int NumEdges = 0;               /* number of interior edges     */
+   int NumExteriorEdges = 0;       /* number of exterior edges     */
+   int NumHalfRWGEdges = 0;        /* =NumExteriorEdges unless point RF ports are present */
+   int NumTotalEdges = 0;          /* NumEdges + NumHalfRWGEdges   */
 
-   int NumBFs;                     /* number of basis functions (electric + magnetic)*/
-   int NumPanels;                  /* number of panels */
-   int NumBCs;                     /* number of boundary countours */
+   int NumBFs = 0;                 /* number of basis functions (electric + magnetic)*/
+   int NumPanels = 0;              /* number of panels */
+   int NumBCs = 0;                 /* number of boundary countours */
 
-   int Index;                      /* index of this surface in geometry  */
+   int Index = 0;                  /* index of this surface in geometry  */
 
-   int *WhichBC;                   /* WhichBC[nv] = index of boundary contour */
+   int *WhichBC = nullptr;         /* WhichBC[nv] = index of boundary contour */
                                    /** on which vertex #nv lies (=0 if vertex
                                        #nv is an internal vertex)
                                     */
-   int *NumBCEdges;                /* NumBCEdges[2] is the number of edges in */
+   int *NumBCEdges = nullptr;      /* NumBCEdges[2] is the number of edges in */
                                    /** boundary contour #2
                                     */
-   RWGEdge ***BCEdges;             /* BCEdges[2][3] is a pointer to the 3rd   */
+   RWGEdge ***BCEdges = nullptr;   /* BCEdges[2][3] is a pointer to the 3rd   */
                                    /** edge in boundary contour #2
                                     */
 
-   int NumRedundantVertices;
+   int NumRedundantVertices = 0;
 
-   char *MeshFileName;             /* saved name of mesh file */
-   char *MeshFileDir;              /* directory in which mesh file was found */
-   int MeshTag;                    /* index of entity within mesh file; = -1 if not applicable */
-   char *Label;                    /* unique label identifying surface */
+   char *MeshFileName = nullptr;   /* saved name of mesh file */
+   char *MeshFileDir = nullptr;    /* directory in which mesh file was found */
+   int MeshTag = -1;               /* index of entity within mesh file; = -1 if not applicable */
+   char *Label = nullptr;          /* unique label identifying surface */
 
-   kdtri kdPanels; /* kd-tree of panels */
+   kdtri kdPanels = nullptr;       /* kd-tree of panels */
    void InitkdPanels(bool reinit = false, int LogLevel = SCUFF_NOLOGGING);
 
    /** OTGT is a 'one-time geometry transformation' that is applied
@@ -311,23 +311,23 @@ class RWGSurface
        transformed by OTGT and or any subsequent transformations.
     */
    std::unique_ptr<GTransformation> OTGT, GT;
-   double Origin[3];
+   double Origin[3] = {0.0, 0.0, 0.0};
 
    /** SurfaceZeta, if non-NULL, points to a cevaluator for a
        user-specified function of frequency and position (w,x,y,z)
        describing surface impedance in units of ZVAC
     */
-   void *SurfaceZeta;
+   void *SurfaceZeta = nullptr;
 
    // the following fields are used to pass some data items up to the 
    // higher-level routine that calls the RWGSurface constructor
-   char *ErrMsg;                   /* used to indicate to a calling routine that an error has occurred */
-   int MaterialRegionsLineNum;     /* line of .scuffgeo file on which MATERIAL or REGIONS keyword appeared */
-   char *MaterialName;             /* name of material in OBJECT...ENDOBJECT section */
+   char *ErrMsg = nullptr;         /* used to indicate to a calling routine that an error has occurred */
+   int MaterialRegionsLineNum = 0; /* line of .scuffgeo file on which MATERIAL or REGIONS keyword appeared */
+   char *MaterialName = nullptr;   /* name of material in OBJECT...ENDOBJECT section */
 
    // 20140327 explain me
-   int TotalStraddlers;
-   int *PhasedBFCs; // 'phased basis-function contributions'
+   int TotalStraddlers = 0;
+   int *PhasedBFCs = nullptr;      // 'phased basis-function contributions'
 
    /*--------------------------------------------------------------*/ 
    /*- private class methods --------------------------------------*/ 

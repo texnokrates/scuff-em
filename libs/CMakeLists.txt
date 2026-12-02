@@ -161,6 +161,7 @@ scuff_add_module(scuff_core
   libscuff/QIFIPPICubature.cc
   libscuff/QIFIPPITaylorDuffy.cc
   libscuff/QIFIPPITaylorDuffyV2P0.cc
+  libscuff/GmshMeshReader.cc
   libscuff/ParseMeshFiles.cc
   libscuff/RWGGeometry.cc
   libscuff/RWGSurface.cc
@@ -190,6 +191,13 @@ if(HAVE_LIBGDSII)
     target_include_directories(scuff_scuffsolver PRIVATE "${GDSII_INCLUDE_DIR}")
   endif()
   target_link_libraries(scuff_scuffsolver PRIVATE "${GDSII_LIBRARY}")
+endif()
+
+if(HAVE_LIBGMSH)
+  if(SCUFF_GMSH_INCLUDE_DIRS)
+    target_include_directories(scuff_core PRIVATE ${SCUFF_GMSH_INCLUDE_DIRS})
+  endif()
+  target_link_libraries(scuff_core PRIVATE ${SCUFF_GMSH_TARGETS})
 endif()
 
 if(USE_OPENMP)
@@ -269,6 +277,9 @@ if(HAVE_DCUTRI)
 endif()
 if(HAVE_LIBGDSII)
   list(APPEND SCUFF_LINK_LIBRARIES "${GDSII_LIBRARY}")
+endif()
+if(HAVE_LIBGMSH)
+  list(APPEND SCUFF_LINK_LIBRARIES ${SCUFF_GMSH_TARGETS})
 endif()
 
 target_link_libraries(scuff

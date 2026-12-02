@@ -31,23 +31,19 @@
 #include <math.h>
 #include <ctype.h>
 
+#include <filesystem>
+#include <string>
+
 #include <libhrutil.h>
 
 #include "libscuff.h"
+#include "ParseMeshFiles.h"
 #include "cmatheval.h"
 
 namespace scuff {
 
 #define MAXSTR 1000
 #define MAXTOK 50  
-
-/*-----------------------------------------------------------------*/
-/*- parsers for various types of mesh files -----------------------*/
-/*-----------------------------------------------------------------*/
-char *ParseGMSHFile(FILE *MeshFile, char *FileName, int MeshTag,
-                    dVec &VertexCoordinates, iVec &PanelVertexIndices);
-char *ParseComsolFile(FILE *MeshFile, char *FileName, int MeshTag,
-                      dVec &VertexCoordinates, iVec &PanelVertexIndices);
 
 /*-----------------------------------------------------------------*/
 /*- initialize geometric quantities stored within an RWGPanel      */
@@ -234,27 +230,46 @@ char *ParseMeshFile(char *MeshFileName, int MeshTag, char **MeshFileDir,
   /*-     SCUFF_MESH_PATH environment variable                  */
   /*------------------------------------------------------------*/
   char *Dir=nullptr;
-  FILE *MeshFile=fopenPath(getenv("SCUFF_MESH_PATH"),  MeshFileName, "r", &Dir);
+  FILE *MeshFile=fopenPath(getenv("SCUFF_MESH_PATH"), MeshFileName, "rb", &Dir);
   if (!MeshFile) return vstrdup("could not open file %s",MeshFileName);
-  Log(" Opened mesh file %s%s%s",Dir ? Dir : "", Dir ? "/" : "", MeshFileName);
+  struct FileCloser {
+    FILE *Fp = nullptr;
+    ~FileCloser() { if (Fp != nullptr) fclose(Fp); } // NOLINT(cppcoreguidelines-owning-memory) -- fopenPath returns raw FILE*
+  } Closer{MeshFile};
+
+  std::error_code FsEc;
+  const std::string FullPath =
+    (std::filesystem::exists(MeshFileName, FsEc) || Dir == nullptr || Dir[0] == '\0')
+      ? std::string(MeshFileName)
+      : (std::string(Dir) + "/" + MeshFileName);
+  Log(" Opened mesh file %s", FullPath.c_str());
   *MeshFileDir = Dir ? strdup(Dir) : nullptr;
 
   /*------------------------------------------------------------*/
   /*- Switch off based on the file type to read the mesh file:  */
-  /*-  1. file extension=.msh    --> ReadGMSHFile              -*/
-  /*-  2. file extension=.mphtxt --> ReadComsolFile            -*/
+  /*-  1. SCUFF_USE_LIBGMSH=1 (when built with libgmsh)         */
+  /*-  2. file extension=.msh    --> ParseGMSHFile (native)     */
+  /*-  3. file extension=.mphtxt --> ParseComsolFile (native)   */
+  /*-  4. other extensions       --> ParseMeshWithLibGmsh       */
   /*------------------------------------------------------------*/
-  char *p=GetFileExtension(MeshFileName);
-  if (!p) 
-   return vstrdup("file %s: invalid extension",MeshFileName);
-  else if (!StrCaseCmp(p,"msh"))
-   return ParseGMSHFile(MeshFile,MeshFileName,MeshTag, VertexCoordinates,PanelVertexIndices);
-  else if (!StrCaseCmp(p,"mphtxt"))
-   return ParseComsolFile(MeshFile,MeshFileName,MeshTag,VertexCoordinates, PanelVertexIndices);
-  else
-   return vstrdup("file %s: unknown extension %s",MeshFileName,p);
+  const char *UseLibGmshEnv = getenv("SCUFF_USE_LIBGMSH");
+  if (UseLibGmshEnv != nullptr && strcmp(UseLibGmshEnv, "1") == 0)
+   { fclose(Closer.Fp); // NOLINT(cppcoreguidelines-owning-memory) -- release handle before libgmsh opens path
+     Closer.Fp = nullptr;
+     return ParseMeshWithLibGmsh(FullPath.c_str(), MeshTag, VertexCoordinates, PanelVertexIndices);
+   }
 
-  return nullptr; // never get here
+  const char *p = GetFileExtension(MeshFileName);
+  if (p == nullptr)
+   return vstrdup("file %s: invalid extension", MeshFileName);
+  if (!StrCaseCmp(p, "msh"))
+   return ParseGMSHFile(MeshFile, MeshFileName, MeshTag, VertexCoordinates, PanelVertexIndices);
+  if (!StrCaseCmp(p, "mphtxt"))
+   return ParseComsolFile(MeshFile, MeshFileName, MeshTag, VertexCoordinates, PanelVertexIndices);
+
+  fclose(Closer.Fp); // NOLINT(cppcoreguidelines-owning-memory) -- release handle before libgmsh opens path
+  Closer.Fp = nullptr;
+  return ParseMeshWithLibGmsh(FullPath.c_str(), MeshTag, VertexCoordinates, PanelVertexIndices);
 }
 
 /*--------------------------------------------------------------*/

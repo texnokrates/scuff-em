@@ -17,6 +17,15 @@ target_link_libraries(scuff-geometry-tests PRIVATE scuff scuff_common)
 add_executable(scuff-spherical-tests SphericalTest.cc)
 target_link_libraries(scuff-spherical-tests PRIVATE scuff scuff_common)
 
+add_executable(scuff-mesh-parser-tests MeshParserTest.cc)
+target_link_libraries(scuff-mesh-parser-tests PRIVATE scuff scuff_common)
+if(HAVE_LIBGMSH)
+  if(SCUFF_GMSH_INCLUDE_DIRS)
+    target_include_directories(scuff-mesh-parser-tests PRIVATE ${SCUFF_GMSH_INCLUDE_DIRS})
+  endif()
+  target_link_libraries(scuff-mesh-parser-tests PRIVATE ${SCUFF_GMSH_TARGETS})
+endif()
+
 # The geometry tests need real geometry and mesh files at run time; they
 # are copied into the build tree so the test does not depend on the
 # caller's working directory.
@@ -43,4 +52,9 @@ if(BUILD_TESTING)
 
   add_test(NAME Spherical COMMAND scuff-spherical-tests)
   set_tests_properties(Spherical PROPERTIES TIMEOUT 120)
+
+  add_test(NAME MeshParser COMMAND scuff-mesh-parser-tests)
+  set_tests_properties(MeshParser PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    TIMEOUT 120)
 endif()

@@ -179,6 +179,53 @@ _scuff_find_optional_library("libGDSII" SCUFF_WITH_GDSII GDSII libGDSII.h GDSII)
 set(HAVE_LIBGDSII ${GDSII_FOUND})
 
 # ---------------------------------------------------------------------------
+# Optional libgmsh C-API mesh backend (default OFF)
+# ---------------------------------------------------------------------------
+# Try upstream CMake package config first (gmsh::shared / gmsh::lib), then
+# fall back to header+library search for distro packages (e.g. Debian
+# libgmsh-dev) that do not ship gmsh-config.cmake.
+_scuff_tri_state(SCUFF_WITH_GMSH "libgmsh")
+
+set(HAVE_LIBGMSH FALSE)
+set(SCUFF_GMSH_TARGETS "")
+set(SCUFF_GMSH_INCLUDE_DIRS "")
+set(SCUFF_GMSH_PC_LIBS "")
+set(SCUFF_GMSH_FOUND_VIA_CONFIG FALSE)
+
+if(NOT SCUFF_WITH_GMSH STREQUAL "OFF")
+  find_package(gmsh CONFIG QUIET)
+  if(TARGET gmsh::shared)
+    set(HAVE_LIBGMSH TRUE)
+    set(SCUFF_GMSH_TARGETS gmsh::shared)
+    set(SCUFF_GMSH_PC_LIBS "-lgmsh")
+    set(SCUFF_GMSH_FOUND_VIA_CONFIG TRUE)
+    message(STATUS "SCUFF-EM: libgmsh enabled via CMake config (gmsh::shared)")
+  elseif(TARGET gmsh::lib)
+    set(HAVE_LIBGMSH TRUE)
+    set(SCUFF_GMSH_TARGETS gmsh::lib)
+    set(SCUFF_GMSH_PC_LIBS "-lgmsh")
+    set(SCUFF_GMSH_FOUND_VIA_CONFIG TRUE)
+    message(STATUS "SCUFF-EM: libgmsh enabled via CMake config (gmsh::lib)")
+  else()
+    find_path(GMSH_INCLUDE_DIR NAMES gmshc.h)
+    find_library(GMSH_LIBRARY NAMES gmsh)
+    if(GMSH_INCLUDE_DIR AND GMSH_LIBRARY)
+      set(HAVE_LIBGMSH TRUE)
+      set(SCUFF_GMSH_TARGETS "${GMSH_LIBRARY}")
+      set(SCUFF_GMSH_INCLUDE_DIRS "${GMSH_INCLUDE_DIR}")
+      set(SCUFF_GMSH_PC_LIBS "${GMSH_LIBRARY}")
+      message(STATUS "SCUFF-EM: libgmsh enabled (${GMSH_LIBRARY})")
+    elseif(SCUFF_WITH_GMSH STREQUAL "ON")
+      message(FATAL_ERROR "SCUFF_WITH_GMSH=ON but libgmsh (gmshc.h + libgmsh) was not found")
+    else()
+      message(STATUS "SCUFF-EM: libgmsh disabled (not found)")
+    endif()
+  endif()
+else()
+  message(STATUS "SCUFF-EM: libgmsh disabled")
+endif()
+
+# ---------------------------------------------------------------------------
 # Platform facilities used for diagnostics
 # ---------------------------------------------------------------------------
 
