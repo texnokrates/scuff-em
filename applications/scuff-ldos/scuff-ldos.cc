@@ -222,7 +222,7 @@ differential Green's functions of a compact or periodic object"};
 
   int NX         = Data->TotalEvalPoints;
   int NFun       = Data->LDOSOnly ? 2 : 38; // # outputs per eval pt
-  int FDim       = NX*NFun;
+  int FDim       = Data->NumTransforms * NX * NFun;
   std::vector<double> Result(FDim, 0.0);
 
   /***************************************************************/

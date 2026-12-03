@@ -65,7 +65,7 @@ void WriteData(SLDData *Data, cdouble Omega, double *kBloch,
    };
 
   int NFun = (Data->LDOSOnly ? 2 : 38);
-  int Offset=0;
+  int Offset = WhichTransform * Data->TotalEvalPoints * NFun;
   for(int nm=0; nm<WhichMatrix; nm++)
    Offset += NFun * (Data->XMatrices[nm]->NR);
   
@@ -165,6 +165,9 @@ void GetLDOS(void *pData, cdouble Omega, double *kBloch,
    }
   else if (NumTransforms==1)
    { 
+     bool HaveTransform = !Data->GTCs[0]->GTs.empty();
+     if (HaveTransform)
+      G->Transform(Data->GTCs[0].get());
      if (LDim==0)
       G->AssembleBEMMatrix(Omega, *M);
      else
@@ -188,37 +191,50 @@ void GetLDOS(void *pData, cdouble Omega, double *kBloch,
      for(int nm=0; nm<NumXMatrices; nm++)
       G->GetDyadicGFs(Omega, kBloch, XMatrices[nm].get(), M,
                       *GMatrices[nm], ScatteringOnly);
+     if (HaveTransform)
+      G->UnTransform();
    }
   else 
    {
+     bool ReuseDiagonalBlocks = (    LDim == 0
+                                  && G->Substrate == nullptr
+                                  && !(G->UseHRWGFunctions && G->NumMMJs > 0)
+                                  && !CheckEnv("SCUFF_MATRIX_2018") );
      HMatrix *const *TBlocks = Data->TBlocks.data();
      auto &UBlocks           = Data->UBlocks;
 
-     // assemble diagonal blocks
-     for(int ns=0; ns<G->NumSurfaces; ns++)
-      if (G->Mate[ns]==-1)
-       G->AssembleBEMMatrixBlock(ns, ns, Omega, kBloch, TBlocks[ns]);
+     // assemble diagonal blocks once when invariant under rigid motions
+     if (ReuseDiagonalBlocks)
+      for(int ns=0; ns<G->NumSurfaces; ns++)
+       if (G->Mate[ns]==-1)
+        G->AssembleBEMMatrixBlock(ns, ns, Omega, kBloch, TBlocks[ns]);
    
      // loop over transformations
      for(int nt=0; nt<NumTransforms; nt++)
       { G->Transform(Data->GTCs[nt].get());
         Log("Working at transformation %s...",Data->GTCs[nt]->Tag);
 
-        // assemble off-diagonal blocks
-        for(int ns=0, nb=0; ns<G->NumSurfaces; ns++)
-         for(int nsp=ns+1; nsp<G->NumSurfaces; nsp++, nb++)
-          G->AssembleBEMMatrixBlock(ns, nsp, Omega, kBloch, UBlocks[nb].get());
+        if (ReuseDiagonalBlocks)
+         {
+           // assemble off-diagonal blocks
+           for(int ns=0, nb=0; ns<G->NumSurfaces; ns++)
+            for(int nsp=ns+1; nsp<G->NumSurfaces; nsp++, nb++)
+             G->AssembleBEMMatrixBlock(ns, nsp, Omega, kBloch, UBlocks[nb].get());
 
-        // assemble and factorize BEM matrix
-        for(int ns=0, nb=0; ns<G->NumSurfaces; ns++)
-         { int RowOffset=G->BFIndexOffset[ns];
-           M->InsertBlock(TBlocks[ns], RowOffset, RowOffset);
-           for(int nsp=ns+1; nsp<G->NumSurfaces; nsp++, nb++)
-            { int ColOffset=G->BFIndexOffset[nsp];
-              M->InsertBlock(UBlocks[nb].get(), RowOffset, ColOffset);
-              M->InsertBlockAdjoint(UBlocks[nb].get(), ColOffset, RowOffset);
+           // stamp blocks into the symmetric BEM matrix
+           for(int ns=0, nb=0; ns<G->NumSurfaces; ns++)
+            { int RowOffset=G->BFIndexOffset[ns];
+              M->InsertBlock(TBlocks[ns], RowOffset, RowOffset);
+              for(int nsp=ns+1; nsp<G->NumSurfaces; nsp++, nb++)
+               { int ColOffset=G->BFIndexOffset[nsp];
+                 M->InsertBlock(UBlocks[nb].get(), RowOffset, ColOffset);
+                 M->InsertBlockTranspose(UBlocks[nb].get(), ColOffset, RowOffset);
+               };
             };
-         };
+         }
+        else
+         G->AssembleBEMMatrix(Omega, kBloch, *M);
+
         M->LUFactorize();
 
         // get LDOS 
