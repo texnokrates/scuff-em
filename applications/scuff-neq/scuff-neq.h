@@ -71,34 +71,45 @@ using namespace scuff;
 /* SNEQData ('scuff-neq data') is a structure that contains all */
 /* information needed to run computations a given frequency.    */
 /****************************************************************/
-typedef struct SNEQData
+struct SNEQData
  {
+   SNEQData() = default;
+   ~SNEQData()
+    { delete G; // NOLINT(cppcoreguidelines-owning-memory)
+      free(FileBase); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+      for(int npm=0; npm<NumPFTMethods; npm++)
+       free(SIFluxFileNames[npm]); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+    }
+   SNEQData(const SNEQData &) = delete;
+   SNEQData &operator=(const SNEQData &) = delete;
+
    /*--------------------------------------------------------------*/
    /*- information on the geometry and geometrical transforms     -*/
    /*--------------------------------------------------------------*/
-   RWGGeometry *G;
+   RWGGeometry *G = nullptr;
    GTCList GTCs;
-   int NumTransformations;
-   const char *WriteCache;
+   int NumTransformations = 0;
+   const char *WriteCache = nullptr;
+   bool DoBZIntegration = false;
 
    /*--------------------------------------------------------------*/
    /*- information on the calculations requested by the user       */
    /*--------------------------------------------------------------*/
    std::unique_ptr<HMatrix> SRXMatrix; // eval points for spatially-resolved fluxes
    std::unique_ptr<HMatrix> SRFMatrix; // storage for spatially-resolved fluxes
-   int NX;             // number of spatially-resolved points
-   int NumSRQs;        // number of spatially-resolved quantities
+   int NX = 0;             // number of spatially-resolved points
+   int NumSRQs = 0;        // number of spatially-resolved quantities
 
    /*--------------------------------------------------------------*/
    /*- options for computing power, force, torque -----------------*/
    /*--------------------------------------------------------------*/
-   PFTOptions PFTOpts;
+   PFTOptions PFTOpts{};
    std::unique_ptr<HMatrix> PFTMatrix;
    std::unique_ptr<HMatrix> PFTByRegion;
    std::vector<std::unique_ptr<HMatrix>> RegionRegionPFT;
-   int NumPFTMethods;
-   int PFTMethods[MAXPFTMETHODS];
-   char *SIFluxFileNames[MAXPFTMETHODS];
+   int NumPFTMethods = 0;
+   int PFTMethods[MAXPFTMETHODS]{};
+   char *SIFluxFileNames[MAXPFTMETHODS]{};
 
    /*--------------------------------------------------------------*/
    /* storage for the BEM matrix and its subblocks.                */
@@ -110,32 +121,39 @@ typedef struct SNEQData
    /* TInt[ns], TExt[ns] = interior and exterior contributions to the
       BEM block for surface #ns.  Mated surfaces share blocks: only
       the Mate[ns]==-1 slots are owned (TIntStorage/TExtStorage).
-      U[nb] = off-diagonal U-matrix block #nb.                      */
+      U[nb] = upper off-diagonal (ns, nsp) block #nb.
+      ULower[nb] = lower off-diagonal (nsp, ns) block #nb (allocated
+      for periodic geometries where kBloch != 0 breaks symmetry).   */
    std::vector<HMatrix *> TInt, TExt;
    std::vector<std::unique_ptr<HMatrix>> TIntStorage, TExtStorage;
    std::vector<std::unique_ptr<HMatrix>> U;
+   std::vector<std::unique_ptr<HMatrix>> ULower;
 
    /*--------------------------------------------------------------*/
    /*- miscellaneous other options                                -*/
    /*--------------------------------------------------------------*/
-   char *FileBase;
+   char *FileBase = nullptr;
    std::unique_ptr<HVector> DSIOmegaPoints;
-   bool PlotFlux;       // generate flux plots
-   bool OmitSelfTerms;
-   int SourceOnly, DestOnly;
+   bool PlotFlux = false;       // generate flux plots
+   bool OmitSelfTerms = false;
+   int SourceOnly = -1, DestOnly = -1;
 
- } SNEQData;
+ };
 
 /*--------------------------------------------------------------*/
 /*- in CreateSNEQData.cc ---------------------------------------*/
 /*--------------------------------------------------------------*/
-SNEQData *CreateSNEQData(const char *GeoFile, const char *TransFile,
-                         int *PFTMethods, int NumPFTMethods,
-                         const char *EPFile, const char *pFileBase);
+std::unique_ptr<SNEQData> CreateSNEQData(const char *GeoFile, const char *TransFile,
+                                         const int *PFTMethods, int NumPFTMethods,
+                                         const char *EPFile, const char *pFileBase,
+                                         bool DoBZIntegration=false);
 
 /*--------------------------------------------------------------*/
-/*- in GetFlux.cc ----------------------------------------------*/
+/*- in WriteFlux.cc --------------------------------------------*/
 /*--------------------------------------------------------------*/
-void WriteFlux(SNEQData *SNEQD, cdouble Omega, double *kBloch=0);
+void WriteFlux(SNEQData *SNEQD, cdouble Omega, double *kBloch=nullptr);
+int GetBZIFDim(const SNEQData *SNEQD);
+void GetFluxBZIntegrand(void *pSNEQD, cdouble Omega, double *kBloch, double *FluxVector);
+void WriteBZIntegratedFlux(SNEQData *SNEQD, cdouble Omega, const double *FluxVector);
 
 #endif

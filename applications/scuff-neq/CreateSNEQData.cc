@@ -42,9 +42,13 @@ const char *QuantityNames[NUMPFT]=
 /***************************************************************/
 /***************************************************************/
 /***************************************************************/
-void WriteSIFluxFilePreamble(SNEQData *SNEQD, char *FileName, bool ByRegion=false)
+void WriteSIFluxFilePreamble(const SNEQData *SNEQD, const char *FileName,
+                             bool ByRegion=false, bool IncludeKBloch=true,
+                             bool ByOmegakBloch=false)
 {
-  FILE *f = ByRegion ? vfopen("%s.byRegion","a",FileName) : fopen(FileName,"a");
+  const char *Suffix = ByOmegakBloch ? (ByRegion ? ".byRegion.byOmegakBloch" : ".byOmegakBloch")
+                                     : (ByRegion ? ".byRegion" : "");
+  FILE *f = vfopen("%s%s", "a", FileName, Suffix); // NOLINT(cppcoreguidelines-owning-memory)
   fprintf(f,"\n");
   fprintf(f,"# scuff-neq " VERSIONSTRING " run on ");
   fprintf(f,"%s (%s)\n",GetHostName(),GetTimeString());
@@ -52,7 +56,7 @@ void WriteSIFluxFilePreamble(SNEQData *SNEQD, char *FileName, bool ByRegion=fals
   fprintf(f,"# 1 transform tag\n");
   fprintf(f,"# 2 omega \n");
   int nq=3;
-  int LDim = SNEQD->G->LBasis ? SNEQD->G->LBasis->NC : 0;
+  int LDim = (IncludeKBloch && SNEQD->G->LBasis) ? SNEQD->G->LBasis->NC : 0;
   if (LDim>=1)
    fprintf(f,"# %i kBloch_x \n",nq++);
   if (LDim>=2)
@@ -65,32 +69,87 @@ void WriteSIFluxFilePreamble(SNEQData *SNEQD, char *FileName, bool ByRegion=fals
    fprintf(f,"# %i %s flux spectral density\n",
   nq++,QuantityNames[nPFT]);
 
-  fclose(f);
+  fclose(f); // NOLINT(cppcoreguidelines-owning-memory)
 }
 
 /***************************************************************/
 /***************************************************************/
 /***************************************************************/
-SNEQData *CreateSNEQData(const char *GeoFile, const char *TransFile,
-                         int *PFTMethods, int NumPFTMethods,
-                         const char *EPFile, const char *pFileBase)
+void WriteSRFluxFilePreamble(const SNEQData *SNEQD, const char *FileBase,
+                             bool IncludeKBloch, bool ByOmegakBloch=false)
+{
+  const char *Suffix = ByOmegakBloch ? ".SRFlux.byOmegakBloch" : ".SRFlux";
+  FILE *f = vfopen("%s%s", "a", FileBase, Suffix); // NOLINT(cppcoreguidelines-owning-memory)
+  fprintf(f,"\n");
+  fprintf(f,"# scuff-neq " VERSIONSTRING " run on %s (%s)\n",GetHostName(),GetTimeString());
+  fprintf(f,"# data file columns: \n");
+  fprintf(f,"# 1 transform tag\n");
+  fprintf(f,"# 2 omega \n");
+  int nq=3;
+  int LDim = (IncludeKBloch && SNEQD->G->LBasis) ? SNEQD->G->LBasis->NC : 0;
+  if (LDim>=1)
+   fprintf(f,"# %i kBloch_x \n",nq++);
+  if (LDim==2)
+   fprintf(f,"# %i kBloch_y \n",nq++);
+  fprintf(f,"# %i, %i, %i x,y,z (coordinates of eval point)\n",nq,nq+1,nq+2);
+  nq+=3;
+  fprintf(f,"# %i sourceObject \n",nq++);
+  fprintf(f,"# %2i %2i %2i Px,    Py,    Pz  \n",nq,nq+1,nq+2); nq+=3;
+  fprintf(f,"# %2i %2i %2i Txx,   Txy,   Txz \n",nq,nq+1,nq+2); nq+=3;
+  fprintf(f,"# %2i %2i %2i Tyx,   Tyy,   Tyz \n",nq,nq+1,nq+2); nq+=3;
+  fprintf(f,"# %2i %2i %2i Tzx,   Tzy,   Tzz \n",nq,nq+1,nq+2); nq+=3;
+  fclose(f); // NOLINT(cppcoreguidelines-owning-memory)
+}
+
+/***************************************************************/
+/***************************************************************/
+/***************************************************************/
+std::unique_ptr<SNEQData> CreateSNEQData(const char *GeoFile, const char *TransFile,
+                                         const int *PFTMethodsIn, int NumPFTMethodsIn,
+                                         const char *EPFile, const char *pFileBase,
+                                         bool DoBZIntegration)
 {
 
-  SNEQData *SNEQD=(SNEQData *)mallocEC(sizeof(*SNEQD));
-  SNEQD->WriteCache=nullptr;
-  SNEQD->SourceOnly=-1;
-  SNEQD->DestOnly=-1;
+  auto SNEQD = std::make_unique<SNEQData>();
+  SNEQD->WriteCache = nullptr;
+  SNEQD->SourceOnly = -1;
+  SNEQD->DestOnly   = -1;
 
   /*--------------------------------------------------------------*/
   /*-- try to create the RWGGeometry -----------------------------*/
   /*--------------------------------------------------------------*/
-  RWGGeometry *G=new RWGGeometry(GeoFile);
-  SNEQD->G=G;
-  
+  RWGGeometry *G = new RWGGeometry(GeoFile); // NOLINT(cppcoreguidelines-owning-memory)
+  SNEQD->G = G;
+  SNEQD->DoBZIntegration = (G->LBasis != nullptr) && DoBZIntegration;
+  bool IncludeKBlochMain = (G->LBasis != nullptr) && !SNEQD->DoBZIntegration;
+
   if (pFileBase)
    SNEQD->FileBase = strdup(pFileBase);
   else
    SNEQD->FileBase = strdup(GetFileBase(G->GeoFileName));
+
+  /*--------------------------------------------------------------*/
+  /*- default PFT method if none requested: EMTPFT for compact    */
+  /*- geometries, OPFT for periodic geometries (EMTPFT uses the   */
+  /*- free-space kernel and does not support LATTICE geometries). */
+  /*--------------------------------------------------------------*/
+  int LocalPFTMethods[MAXPFTMETHODS];
+  int NumPFTMethods = NumPFTMethodsIn;
+  for (int npm = 0; npm < NumPFTMethods; npm++)
+   LocalPFTMethods[npm] = PFTMethodsIn[npm];
+  if (NumPFTMethods == 0 && EPFile == nullptr)
+   { if (G->LDim > 0)
+      { LocalPFTMethods[NumPFTMethods++] = SCUFF_PFT_OVERLAP;
+        Log("Periodic geometry: defaulting to --OPFT (EMTPFT is not supported for LATTICE geometries).");
+      }
+     else
+      LocalPFTMethods[NumPFTMethods++] = SCUFF_PFT_EMT;
+   }
+  if (G->LDim > 0)
+   for (int npm = 0; npm < NumPFTMethods; npm++)
+    if (LocalPFTMethods[npm] == SCUFF_PFT_EMT)
+     ErrExit("--EMTPFT is not supported for periodic (LATTICE) geometries; use --OPFT or --DSIPFT");
+  const int *PFTMethods = LocalPFTMethods;
 
   /*--------------------------------------------------------------*/
   /*- read the transformation file if one was specified and check */
@@ -134,7 +193,11 @@ SNEQData *CreateSNEQData(const char *GeoFile, const char *TransFile,
 
      SNEQD->SIFluxFileNames[npm]
       = vstrdup("%s.SIFlux.%s",SNEQD->FileBase,PFTName);
-     WriteSIFluxFilePreamble(SNEQD, SNEQD->SIFluxFileNames[npm]);
+     WriteSIFluxFilePreamble(SNEQD.get(), SNEQD->SIFluxFileNames[npm],
+                             false, IncludeKBlochMain, false);
+     if (SNEQD->DoBZIntegration)
+      WriteSIFluxFilePreamble(SNEQD.get(), SNEQD->SIFluxFileNames[npm],
+                              false, true, true);
    };
   
   int NT = SNEQD->NumTransformations;
@@ -182,6 +245,8 @@ SNEQData *CreateSNEQData(const char *GeoFile, const char *TransFile,
   SNEQD->TExtStorage.clear();
   SNEQD->TIntStorage.clear();
   SNEQD->U.resize((NS*(NS-1))/2);
+  if (G->LBasis)
+   SNEQD->ULower.resize((NS*(NS-1))/2);
   Log("Before T, U blocks: mem=%3.1f GB",GetMemoryUsage()/1.0e9);
   for(int nb=0, ns=0; ns<NS; ns++)
    { 
@@ -201,6 +266,8 @@ SNEQData *CreateSNEQData(const char *GeoFile, const char *TransFile,
      for(int nsp=ns+1; nsp<G->NumSurfaces; nsp++, nb++)
       { int NBFp=G->Surfaces[nsp]->NumBFs;
         SNEQD->U[nb] = std::make_unique<HMatrix>(NBF, NBFp, LHM_COMPLEX);
+        if (G->LBasis)
+         SNEQD->ULower[nb] = std::make_unique<HMatrix>(NBFp, NBF, LHM_COMPLEX);
       };
    };
   Log("After T, U blocks: mem=%3.1f GB",GetMemoryUsage()/1.0e9);
@@ -216,26 +283,9 @@ SNEQData *CreateSNEQData(const char *GeoFile, const char *TransFile,
   /*--------------------------------------------------------------*/
   /*--------------------------------------------------------------*/
   if (SNEQD->NumSRQs>0)
-   { FILE *f=vfopen("%s.SRFlux","a",SNEQD->FileBase);
-     fprintf(f,"\n");
-     fprintf(f,"# scuff-neq " VERSIONSTRING " run on %s (%s)\n",GetHostName(),GetTimeString());
-     fprintf(f,"# data file columns: \n");
-     fprintf(f,"# 1 transform tag\n");
-     fprintf(f,"# 2 omega \n");
-     int nq=3;
-     int LDim = SNEQD->G->LBasis ? SNEQD->G->LBasis->NC : 0;
-     if (LDim>=1)
-      fprintf(f,"# %i kBloch_x \n",nq++);
-     if (LDim==2)
-      fprintf(f,"# %i kBloch_y \n",nq++);
-     fprintf(f,"# %i, %i, %i x,y,z (coordinates of eval point)\n",nq,nq+1,nq+2);
-     nq+=3;
-     fprintf(f,"# %i sourceObject \n",nq++);
-     fprintf(f,"# %2i %2i %2i Px,    Py,    Pz  \n",nq,nq+1,nq+2); nq+=3;
-     fprintf(f,"# %2i %2i %2i Txx,   Txy,   Txz \n",nq,nq+1,nq+2); nq+=3;
-     fprintf(f,"# %2i %2i %2i Tyx,   Tyy,   Tyz \n",nq,nq+1,nq+2); nq+=3;
-     fprintf(f,"# %2i %2i %2i Tzx,   Tzy,   Tzz \n",nq,nq+1,nq+2); nq+=3;
-     fclose(f);
+   { WriteSRFluxFilePreamble(SNEQD.get(), SNEQD->FileBase, IncludeKBlochMain, false);
+     if (SNEQD->DoBZIntegration)
+      WriteSRFluxFilePreamble(SNEQD.get(), SNEQD->FileBase, true, true);
    };
 
   /*--------------------------------------------------------------*/
@@ -246,7 +296,11 @@ SNEQData *CreateSNEQData(const char *GeoFile, const char *TransFile,
      SNEQD->RegionRegionPFT.resize(NumPFTMethods);
      for(int npm=0; npm<NumPFTMethods; npm++)
       { SNEQD->RegionRegionPFT[npm]=std::make_unique<HMatrix>( (NR+1)*(NR+1), NUMPFT);
-        WriteSIFluxFilePreamble(SNEQD, SNEQD->SIFluxFileNames[npm], true);
+        WriteSIFluxFilePreamble(SNEQD.get(), SNEQD->SIFluxFileNames[npm],
+                                true, IncludeKBlochMain, false);
+        if (SNEQD->DoBZIntegration)
+         WriteSIFluxFilePreamble(SNEQD.get(), SNEQD->SIFluxFileNames[npm],
+                                 true, true, true);
       };
    };
 

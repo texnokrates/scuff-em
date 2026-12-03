@@ -65,6 +65,14 @@ int main(int argc, char *argv[])
   InitializeLog(argv[0]);
 
   /***************************************************************/
+  /* pre-process command-line arguments to extract arguments     */
+  /* relevant for Brillouin-zone integration.  InitBZIArgs       */
+  /* consumes its --BZI* options by nulling their argv slots,    */
+  /* which the typed option reader below then skips.             */
+  /***************************************************************/
+  GetBZIArgStruct *BZIArgs=InitBZIArgs(argc, argv);
+
+  /***************************************************************/
   /* process options *********************************************/
   /***************************************************************/
   std::string GeoFile;
@@ -105,7 +113,7 @@ int main(int argc, char *argv[])
   scuff::cli::AddComplexVectorOption(App, "--Omega", OmegaVals,
                                      "(angular) frequency", MAXFREQ);
   App.add_option("--OmegaFile", OmegaFile, "list of (angular) frequencies")->take_last();
-  App.add_option("--OmegaKBFile", OmegaKBFile, "list of (Omega, kx, ky) points")->take_last();
+  App.add_option("--OmegaKBFile", OmegaKBFile, "list of (Omega, kx[, ky]) points")->take_last();
   App.add_option("--FileBase", FileBase,
                  "prefix for names of .log, .flux, .out files")->take_last();
   App.add_flag("--PlotFlux", PlotFlux, "write spatially-resolved flux data");
@@ -133,7 +141,9 @@ int main(int argc, char *argv[])
   App.add_option("--writecache", WriteCache, "write cache")->take_last();
 
   if (auto Status=scuff::cli::Parse(App,argc,argv))
-   return *Status;
+   { DestroyBZIArgs(BZIArgs);
+     return *Status;
+   }
 
   /*******************************************************************/
   /*******************************************************************/
@@ -162,9 +172,6 @@ int main(int argc, char *argv[])
   if(DSIPoints2)
    PFTMethods.push_back(DSIPoints2);
 
-  if ( PFTMethods.empty() && EPFile.empty() )
-   PFTMethods.push_back(SCUFF_PFT_EMT);
-
   if (!DSIMesh.empty())
    PlotFlux=true;
 
@@ -173,7 +180,7 @@ int main(int argc, char *argv[])
   /*******************************************************************/
   std::unique_ptr<HMatrix> OmegaKBPoints;
   if (!OmegaKBFile.empty())
-   { OmegaKBPoints    = std::make_unique<HMatrix>(OmegaKBFile.c_str(),LHM_TEXT,"--ncol 3");
+   { OmegaKBPoints    = std::make_unique<HMatrix>(OmegaKBFile.c_str(),LHM_TEXT);
      if (OmegaKBPoints->ErrMsg)
       ErrExit("%s",OmegaKBPoints->ErrMsg);
    };
@@ -209,14 +216,20 @@ int main(int argc, char *argv[])
      Log("Read %i frequencies from command line.",static_cast<int>(OmegaVals.size()));
    };
 
+  if (OmegaKBPoints.get()!=nullptr && NumFreqs>0)
+   ErrExit("--OmegaKBFile is incompatible with --Omega and --OmegaFile");
+  if (OmegaKBPoints.get()==nullptr && NumFreqs==0)
+   ErrExit("you must specify at least one frequency (--Omega, --OmegaFile, or --OmegaKBFile)");
+
   /*******************************************************************/
   /* create the SNEQData structure that contains all the info needed */
   /* to evaluate the neq transfer at a single frequency              */
   /*******************************************************************/
-  SNEQData *SNEQD=CreateSNEQData(GeoFile.c_str(), TransFile.c_str(),
-                                 PFTMethods.data(), static_cast<int>(PFTMethods.size()),
-                                 EPFile.empty() ? nullptr : EPFile.c_str(),
-                                 FileBase.c_str());
+  bool DoBZIntegration = (OmegaKBPoints.get()==nullptr);
+  auto SNEQD=CreateSNEQData(GeoFile.c_str(), TransFile.c_str(),
+                            PFTMethods.data(), static_cast<int>(PFTMethods.size()),
+                            EPFile.empty() ? nullptr : EPFile.c_str(),
+                            FileBase.c_str(), DoBZIntegration);
   RWGGeometry *G=SNEQD->G;
   SNEQD->PlotFlux                = PlotFlux;
   SNEQD->OmitSelfTerms           = OmitSelfTerms;
@@ -227,9 +240,14 @@ int main(int argc, char *argv[])
                                   : std::make_unique<HVector>(DSIOmegaFile.c_str());
 
   if (OmegaKBPoints.get()!=nullptr && !G->LBasis)
-   ErrExit("--OmegaKBPoints may only be used with extended geometries");
-  else if (G->LBasis && OmegaKBPoints.get()==nullptr)
-   ErrExit("--OmegaKBPoints is required for extended geometries");
+   ErrExit("--OmegaKBFile may only be used with extended geometries");
+  if (OmegaKBPoints.get()!=nullptr && G->LBasis)
+   { int MinCols = 1 + G->LDim;
+     int MaxCols = (G->LDim == 1) ? 3 : MinCols;
+     if (OmegaKBPoints->NC < MinCols || OmegaKBPoints->NC > MaxCols)
+      ErrExit("%s: expected %i columns for %iD lattice (found %i)",
+              OmegaKBFile.c_str(), MinCols, G->LDim, OmegaKBPoints->NC);
+   }
 
   SNEQD->SourceOnly=-1;
   if (!SourceObject.empty())
@@ -265,17 +283,34 @@ int main(int argc, char *argv[])
   if (OmegaKBPoints.get()!=nullptr)
    { for (int nok=0; nok<OmegaKBPoints->NR; nok++)
       {
-        cdouble Omega;
-        double kBloch[2];
-        Omega     = OmegaKBPoints->GetEntryD(nok, 0);
-        kBloch[0] = OmegaKBPoints->GetEntryD(nok, 1);
-        kBloch[1] = OmegaKBPoints->GetEntryD(nok, 2);
-        WriteFlux(SNEQD, Omega, kBloch);
+        cdouble Omega = OmegaKBPoints->GetEntry(nok, 0);
+        double kBloch[2] = {0.0, 0.0};
+        for (int d = 0; d < G->LDim; d++)
+         kBloch[d] = OmegaKBPoints->GetEntryD(nok, 1 + d);
+        WriteFlux(SNEQD.get(), Omega, kBloch);
       };
+   }
+  else if (G->LBasis != nullptr)
+   { int FDim = GetBZIFDim(SNEQD.get());
+     if (FDim > 0)
+      { BZIArgs->BZIFunc  = GetFluxBZIntegrand;
+        BZIArgs->UserData = static_cast<void *>(SNEQD.get());
+        BZIArgs->FDim     = FDim;
+        UpdateBZIArgs(BZIArgs, G->RLBasis, G->RLVolume);
+        std::vector<double> BZResult(FDim, 0.0);
+        for (int nFreq=0; nFreq<NumFreqs; nFreq++)
+         { cdouble Omega = OmegaPoints->GetEntry(nFreq);
+           Log("Evaluating Brillouin-zone integral at omega=%s", z2s(Omega));
+           GetBZIntegral(BZIArgs, Omega, BZResult.data());
+           WriteBZIntegratedFlux(SNEQD.get(), Omega, BZResult.data());
+         }
+      }
    }
   else
    for (int nFreq=0; nFreq<NumFreqs; nFreq++)
-    WriteFlux(SNEQD, OmegaPoints->GetEntry(nFreq));
+    WriteFlux(SNEQD.get(), OmegaPoints->GetEntry(nFreq));
+
+  DestroyBZIArgs(BZIArgs);
 
   /***************************************************************/
   /***************************************************************/
