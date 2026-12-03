@@ -195,6 +195,20 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/examples/MicrostripDevices"
     )
     set_tests_properties(ScuffRF190 PROPERTIES TIMEOUT 300)
+
+    # Regression test for scuff-integrate on scuff-neq .SIFlux files:
+    # HMatrix::ImportFromText string-column alignment, HMatrix::Sort
+    # comparator strict weak ordering, scuff-integrate temperature
+    # indexing, and per-destination totals (upstream issues
+    # #237/#229/#180).
+    add_test(NAME ScuffIntegrate
+      COMMAND "${CMAKE_COMMAND}" -E env
+        "OMP_NUM_THREADS=2"
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/TestScuffIntegrate.py"
+        "$<TARGET_FILE:scuff-integrate>"
+    )
+    set_tests_properties(ScuffIntegrate PROPERTIES TIMEOUT 300)
   endif()
 endif()
 

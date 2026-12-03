@@ -10,9 +10,11 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <string>
 
 #include "libhrutil.h"
+#include "libhmat.h"
 
 namespace {
 
@@ -161,6 +163,102 @@ void TestTokenize()
   CHECK(!Truncated);
 }
 
+void TestHMatrixSort()
+{
+  /* Rows with identical sort keys (here: both columns equal) previously
+     drove HMatrix::Sort into undefined behavior: the row comparator
+     returned true for equivalent rows, violating std::sort's strict
+     weak ordering, which made libstdc++'s unguarded insertion step run
+     off the row-index array (caught by ASan as a heap-buffer-overflow)
+     and scrambled row order for data files with duplicated
+     (transform, SD index, frequency) rows. */
+  HMatrix M(6, 2);
+  const double Rows[6][2] = {
+    {1.0, 20.0},
+    {0.0, 11.0},
+    {1.0, 20.0}, /* exact duplicate of row 0 */
+    {0.0, 12.0},
+    {1.0, 10.0},
+    {0.0, 11.0}, /* duplicate keys of row 1 */
+  };
+  for (int nr = 0; nr < 6; nr++)
+    for (int nc = 0; nc < 2; nc++)
+      M.SetEntry(nr, nc, Rows[nr][nc]);
+
+  ivec SortColumns;
+  SortColumns.push_back(0);
+  SortColumns.push_back(1);
+  M.Sort(SortColumns);
+
+  /* rows must be in nondecreasing lexicographic order */
+  for (int nr = 1; nr < 6; nr++)
+    CHECK(M.GetEntryD(nr - 1, 0) < M.GetEntryD(nr, 0) ||
+          (M.GetEntryD(nr - 1, 0) == M.GetEntryD(nr, 0) &&
+           M.GetEntryD(nr - 1, 1) <= M.GetEntryD(nr, 1)));
+
+  /* sorting must permute, not lose or duplicate, rows */
+  auto CountRows = [&M](double a, double b) {
+    int Count = 0;
+    for (int nr = 0; nr < M.NR; nr++)
+      if (M.GetEntryD(nr, 0) == a && M.GetEntryD(nr, 1) == b)
+        Count++;
+    return Count;
+  };
+  CHECK(CountRows(1.0, 20.0) == 2);
+  CHECK(CountRows(0.0, 11.0) == 2);
+  CHECK(CountRows(0.0, 12.0) == 1);
+  CHECK(CountRows(1.0, 10.0) == 1);
+}
+
+void TestHMatrixTextIO()
+{
+  /* scuff-neq .SIFlux data files begin each row with a non-numeric
+     geometrical-transform tag.  The text importer counts such fields as
+     columns ("allow strings, read as zeros"), and the reading pass must
+     advance the column position for them too; previously non-numeric
+     tokens were skipped entirely, shifting every subsequent field left
+     by one column and corrupting downstream column-index-based
+     processing (e.g. scuff-integrate's sort/group keys). */
+  const char *TestFile = "scuff_unit_textio.dat";
+  {
+    std::ofstream f(TestFile);
+    CHECK(f.is_open());
+    if (!f.is_open())
+      return;
+    f << "# comment line\n";
+    f << "DEFAULT 1.000000e+00 11 1.0 2.0\n";
+    f << "DEFAULT 2.000000e+00 21 3.0 4.0\n";
+  }
+
+  HMatrix M(TestFile);
+  CHECK(M.NR == 2);
+  CHECK(M.NC == 5);
+  CHECK(M.GetEntryD(0, 0) == 0.0);  /* tag field reads as zero ...   */
+  CHECK(M.GetEntryD(1, 0) == 0.0);
+  CHECK(M.GetEntryD(0, 1) == 1.0);  /* ... in its own column, so the  */
+  CHECK(M.GetEntryD(1, 1) == 2.0);  /* numeric fields stay aligned    */
+  CHECK(M.GetEntryD(0, 2) == 11.0);
+  CHECK(M.GetEntryD(1, 2) == 21.0);
+  CHECK(M.GetEntryD(0, 3) == 1.0);
+  CHECK(M.GetEntryD(1, 3) == 3.0);
+  CHECK(M.GetEntryD(0, 4) == 2.0);
+  CHECK(M.GetEntryD(1, 4) == 4.0);
+
+  /* purely numeric files are unaffected */
+  {
+    std::ofstream f(TestFile);
+    CHECK(f.is_open());
+    if (!f.is_open())
+      return;
+    f << "1 2\n3 4\n";
+  }
+  HMatrix N(TestFile);
+  CHECK(N.NR == 2 && N.NC == 2);
+  CHECK(N.GetEntryD(0, 0) == 1.0 && N.GetEntryD(1, 1) == 4.0);
+
+  std::remove(TestFile);
+}
+
 struct TestCase
 {
   const char *Name;
@@ -176,6 +274,8 @@ int main()
     {"complex parsing", TestComplexParsing},
     {"complex formatting", TestComplexFormatting},
     {"tokenize", TestTokenize},
+    {"hmatrix sort", TestHMatrixSort},
+    {"hmatrix text IO", TestHMatrixTextIO},
   };
 
   for (const TestCase &Test : Tests)
