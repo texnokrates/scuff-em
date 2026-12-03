@@ -28,6 +28,8 @@
 #include <string.h>
 #include <stdarg.h>
 
+#include <string>
+
 #include "libscuff.h"
 
 namespace scuff {
@@ -927,12 +929,11 @@ std::unique_ptr<HVector> RWGSurface::MakeMeshPlot(MeshDataFunc MDFunc, void *Use
   /***************************************************************/
   /* try to open output file and write user's GMSH PP options    */
   /***************************************************************/
-  char PPFileName[100];
-  snprintf(PPFileName, 100, "%s.pp",(OutFileBase ? OutFileBase : GetFileBase(MeshFileName)));
-  FILE *f=fopen(PPFileName,"w");
+  std::string PPFileName = std::string(OutFileBase ? OutFileBase : GetFileBase(MeshFileName)) + ".pp";
+  FILE *f=fopen(PPFileName.c_str(),"w"); // NOLINT(cppcoreguidelines-owning-memory) -- closed on all paths below
   if (!f)
-   { Warn("could not create output file %s",PPFileName);
-     return 0;
+   { Warn("could not create output file %s",PPFileName.c_str());
+     return nullptr;
    }
   if (PPOptions) fprintf(f,"%s",PPOptions);
   fclose(f);
@@ -974,11 +975,11 @@ std::unique_ptr<HVector> RWGSurface::MakeMeshPlot(MeshDataFunc MDFunc, void *Use
    {
      int PlotType = RealData ? 0 : 2;
      bool VectorPlot = false;
-     char ndBuffer[10];
-     const char *DataName = (DataNames ? DataNames[nd] : 0);
-     if (DataName==0)
-      { DataName=ndBuffer;
-        snprintf(ndBuffer,10,"%i",nd);
+     std::string DefaultName;
+     const char *DataName = (DataNames ? DataNames[nd] : nullptr);
+     if (DataName==nullptr)
+      { DefaultName = std::to_string(nd);
+        DataName=DefaultName.c_str();
       }
      else if (strlen(DataName)>4 && DataName[0]=='#' && DataName[3]=='_')
       { if (toupper(DataName[1])=='M') PlotType=1;
@@ -1000,13 +1001,13 @@ std::unique_ptr<HVector> RWGSurface::MakeMeshPlot(MeshDataFunc MDFunc, void *Use
       }
 
      if (VectorPlot)
-      { double I = PlotVectorDensity(PlotType, DataMatrix.get(), nd, PPFileName, DataName);
+      { double I = PlotVectorDensity(PlotType, DataMatrix.get(), nd, PPFileName.c_str(), DataName);
         Integrals->SetEntry(nd,I);
         nd+=2;
       }
      else
       { int AveragingMethod = (UseCentroids ? 1 : 2);
-        double I = PlotScalarDensity(PlotType, DataMatrix.get(), nd, AveragingMethod, PPFileName, DataName);
+        double I = PlotScalarDensity(PlotType, DataMatrix.get(), nd, AveragingMethod, PPFileName.c_str(), DataName);
         Integrals->SetEntry(nd, I);
       }
    }
@@ -1035,32 +1036,30 @@ std::unique_ptr<HMatrix> MakeMeshPlot(MeshDataFunc MDFunc, void *UserData,
                       const char *MeshFile, const char *TransFile,
                       const char *CallerFileBase, const char *PPOptions, bool UseCentroids)
 {
-  char MeshFileCopy[100];
-  snprintf(MeshFileCopy,100,"%s",MeshFile);
-  
-  char PPFileBase[100];
+  std::string PPFileBase;
   if (CallerFileBase)
-   snprintf(PPFileBase,100,"%s.%s",CallerFileBase,GetFileBase(MeshFileCopy));  
+   PPFileBase = std::string(CallerFileBase) + "." + GetFileBase(MeshFile);
   else
-   snprintf(PPFileBase,100,"%s",GetFileBase(MeshFileCopy));
-  char FFBuffer[100], *FullFileBase = (TransFile ? FFBuffer : PPFileBase);
+   PPFileBase = GetFileBase(MeshFile);
+  std::string FullFileBase = PPFileBase;
 
-  RWGSurface *S=new RWGSurface(MeshFile);
-  if (S->ErrMsg) 
+  std::unique_ptr<RWGSurface> S(new RWGSurface(MeshFile));
+  if (S->ErrMsg)
    { Warn("MakeMeshPlot: %s (aborting)",S->ErrMsg);
-     delete S;
-     return 0; 
+     return nullptr;
    }
-     
+
   GTCList GTCs = ReadTransFile(TransFile);
-  int NT = GTCs.size();
+  int NT = static_cast<int>(GTCs.size());
   std::unique_ptr<HMatrix> Integrals;
   for(int nt=0; nt<NT; nt++)
    { if ( GTCs[nt]->GTs.size() > 0 )
       S->Transform(GTCs[nt]->GTs[0].get());
      if (TransFile)
-      snprintf(FullFileBase,100,"%s.%s",PPFileBase,GTCs[nt]->Tag);
-     auto I=S->MakeMeshPlot(MDFunc, UserData, FullFileBase, PPOptions, UseCentroids);
+      FullFileBase = PPFileBase + "." + GTCs[nt]->Tag;
+     auto I=S->MakeMeshPlot(MDFunc, UserData, FullFileBase.c_str(), PPOptions, UseCentroids);
+     if (!I)
+      return nullptr; // per-transform plot failed; S->MakeMeshPlot already warned
      int NumData=I->N;
      if (!Integrals)
       Integrals = std::make_unique<HMatrix>(NumData, NT, LHM_REAL);
@@ -1068,7 +1067,6 @@ std::unique_ptr<HMatrix> MakeMeshPlot(MeshDataFunc MDFunc, void *UserData,
       Integrals->SetEntry(nd,nt,I->GetEntry(nd));
      S->UnTransform();
    }
-  delete S;
   return Integrals;
 }
 
