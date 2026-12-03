@@ -406,12 +406,12 @@ int main(int argc, char *argv[])
 
                SetDefaultCD2SFormat("{%+.2e,%+.2e}");
                cdouble Charge=0.0, DPM[3]={0.0, 0.0, 0.0};
-               for(np=0; np<PSD->NR; np++)
-                { cdouble Q = PSD->GetEntry(np,3) * PSD->GetEntry(np,4);
+               for(int npPanel=0; npPanel<PSD->NR; npPanel++)
+                { cdouble Q = PSD->GetEntry(npPanel,3) * PSD->GetEntry(npPanel,4);
                   Charge += Q;
-                  DPM[0] += PSD->GetEntry(np,0) * Q;
-                  DPM[1] += PSD->GetEntry(np,1) * Q;
-                  DPM[2] += PSD->GetEntry(np,2) * Q;
+                  DPM[0] += PSD->GetEntry(npPanel,0) * Q;
+                  DPM[1] += PSD->GetEntry(npPanel,1) * Q;
+                  DPM[2] += PSD->GetEntry(npPanel,2) * Q;
                 }
                printf("{Q,P} before (WO) = %s %s %s %s\n",CD2S(Charge),CD2S(DPM[0]),CD2S(DPM[1]),CD2S(DPM[2]));
 
@@ -419,12 +419,12 @@ int main(int argc, char *argv[])
                G->PlotSurfaceCurrents(PSD.get(), Omega, "%s_Before(W).pp",GetFileBase(G->GeoFileName));
 
                Charge=0.0; DPM[0]=DPM[1]=DPM[2]=0.0;
-               for(np=0; np<PSD->NR; np++)
-                { cdouble Q = PSD->GetEntry(np,3) * PSD->GetEntry(np,4);
+               for(int npPanel=0; npPanel<PSD->NR; npPanel++)
+                { cdouble Q = PSD->GetEntry(npPanel,3) * PSD->GetEntry(npPanel,4);
                   Charge += Q;
-                  DPM[0] += PSD->GetEntry(np,0) * Q;
-                  DPM[1] += PSD->GetEntry(np,1) * Q;
-                  DPM[2] += PSD->GetEntry(np,2) * Q;
+                  DPM[0] += PSD->GetEntry(npPanel,0) * Q;
+                  DPM[1] += PSD->GetEntry(npPanel,1) * Q;
+                  DPM[2] += PSD->GetEntry(npPanel,2) * Q;
                 }
                printf("{Q,P} before (W) = %s %s %s %s\n",CD2S(Charge),CD2S(DPM[0]),CD2S(DPM[1]),CD2S(DPM[2]));
              };
@@ -452,12 +452,12 @@ int main(int argc, char *argv[])
 
                SetDefaultCD2SFormat("{%+.2e,%+.2e}");
                cdouble Charge=0.0, DPM[3]={0.0, 0.0, 0.0};
-               for(np=0; np<PSD->NR; np++)
-                { cdouble Q = PSD->GetEntry(np,3) * PSD->GetEntry(np,4);
+               for(int npPanel=0; npPanel<PSD->NR; npPanel++)
+                { cdouble Q = PSD->GetEntry(npPanel,3) * PSD->GetEntry(npPanel,4);
                   Charge += Q;
-                  DPM[0] += PSD->GetEntry(np,0) * Q;
-                  DPM[1] += PSD->GetEntry(np,1) * Q;
-                  DPM[2] += PSD->GetEntry(np,2) * Q;
+                  DPM[0] += PSD->GetEntry(npPanel,0) * Q;
+                  DPM[1] += PSD->GetEntry(npPanel,1) * Q;
+                  DPM[2] += PSD->GetEntry(npPanel,2) * Q;
                 }
                printf("{Q,P} after (WO) = %s %s %s %s\n",CD2S(Charge),CD2S(DPM[0]),CD2S(DPM[1]),CD2S(DPM[2]));
 
@@ -465,12 +465,12 @@ int main(int argc, char *argv[])
                G->PlotSurfaceCurrents(PSD.get(), Omega, "%s_AfterW.pp",GetFileBase(G->GeoFileName));
 
                Charge=DPM[0]=DPM[1]=DPM[2]=0.0;
-               for(np=0; np<PSD->NR; np++)
-                { cdouble Q = PSD->GetEntry(np,3) * PSD->GetEntry(np,4);
+               for(int npPanel=0; npPanel<PSD->NR; npPanel++)
+                { cdouble Q = PSD->GetEntry(npPanel,3) * PSD->GetEntry(npPanel,4);
                   Charge += Q;
-                  DPM[0] += PSD->GetEntry(np,0) * Q;
-                  DPM[1] += PSD->GetEntry(np,1) * Q;
-                  DPM[2] += PSD->GetEntry(np,2) * Q;
+                  DPM[0] += PSD->GetEntry(npPanel,0) * Q;
+                  DPM[1] += PSD->GetEntry(npPanel,1) * Q;
+                  DPM[2] += PSD->GetEntry(npPanel,2) * Q;
                 }
                printf("{Q,P} after (W) = %s %s %s %s\n",CD2S(Charge),CD2S(DPM[0]),CD2S(DPM[1]),CD2S(DPM[2]));
              };
