@@ -366,8 +366,9 @@ int main(int argc, char *argv[])
   cdouble Omega;
   std::vector<cdouble> PortCurrents(NumPorts, cdouble(0.0,0.0));
   std::vector<cdouble> PortVoltages(NumPorts, cdouble(0.0,0.0));
-  for (nf=0, Freq=FreqList->GetEntryD(0); nf<FreqList->N; Freq=FreqList->GetEntryD(++nf) )
-   { 
+  for (nf=0; FreqList && nf<FreqList->N; nf++)
+   {
+     Freq = FreqList->GetEntryD(nf);
       /*--------------------------------------------------------------*/
       /* assemble and factorize the BEM matrix at this frequency      */
       /*--------------------------------------------------------------*/
@@ -559,7 +560,7 @@ int main(int argc, char *argv[])
 
        };
 
-   }; // for (nf=0, Freq=FreqList->GetEntryD(0); nf<FreqList->N; Freq=FreqList->GetEntryD(++nf) )
+   }; // for (nf=0; FreqList && nf<FreqList->N; nf++)
 
   /***************************************************************/
   /***************************************************************/
