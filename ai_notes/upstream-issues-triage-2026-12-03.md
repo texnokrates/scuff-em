@@ -10,10 +10,10 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 
 | Status | Issues |
 |---|---|
-| **Fixed in our fork** | #250/#184 (GMSH MSH v4), #246 (`scuff-integrate` `.SRFlux` `DataColumn 0`), #245 (`--TransFile` in `scuff-scatter` & `scuff-ldos`), #217 (`LATTICE` in `scuff-neq` + periodic `libscuff`/`libTriInt` fixes), #231 (`scuff-rf` `--FVMesh`), #190 (`scuff-rf` port files) |
+| **Fixed in our fork** | #250/#184 (GMSH MSH v4), #246 (`scuff-integrate` `.SRFlux` `DataColumn 0`), #245 (`--TransFile` in `scuff-scatter` & `scuff-ldos`), #217 (`LATTICE` in `scuff-neq` + periodic `libscuff`/`libTriInt` fixes), #231 (`scuff-rf` `--FVMesh`), #190 (`scuff-rf` port files), #237/#229/#180 (`scuff-integrate` `.SIFlux` integration) |
 | **Partially addressed in our fork** | #22 (PFT unit tests), #18 (const-correctness), #141 (`scuff-tmatrix` factor/units) |
 | **Reproduced / Confirmed still present** | #232, #117, #236/#211/#145, #98, #47 |
-| **Not yet tested (nontrivial / needs full repro)** | #247, #243, #237/#229/#180, #234, #218, #208, #171, #155, #144, #139, #130, #120, #115, #96, #82, #64, #58, #57, #54, #29, #24 |
+| **Not yet tested (nontrivial / needs full repro)** | #247, #243, #234, #218, #208, #171, #155, #144, #139, #130, #120, #115, #96, #82, #64, #58, #57, #54, #29, #24 |
 | **Open functionality gaps** | #173, #143, #44/#38 |
 
 ---
@@ -96,6 +96,26 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 
 ---
 
+## 2a. Issues Fixed in Our Fork (Second Batch, 2026-12-03)
+
+### #237, #229, #180 — `[scuff-integrate] error: Interp1D: grid must have 2 or more data points` (and silent garbage results)
+- **Links:** <https://github.com/HomerReid/scuff-em/issues/237>, <https://github.com/HomerReid/scuff-em/issues/229>, <https://github.com/HomerReid/scuff-em/issues/180>
+- **Summary:** Three users running `scuff-integrate` on `scuff-neq` `.SIFlux.EMTPFT` / `.SIFlux.DSIxxx` files got `Interp1D: grid must have 2 or more data points (aborting)`, or (when no abort happened) silently wrong numbers.
+- **Root causes & fixes (2026-12-03), four independent defects:**
+  1. `HMatrix::ImportFromText` (`libs/libhmat/TextIO.cc`): the column-counting pass counts non-numeric tokens as columns (the 20171028 "allow strings, read as zeros" update), but the reading pass skipped them entirely, shifting every field after a non-numeric token one column to the left. Every `scuff-neq` `.SIFlux` row starts with the geometrical-transform *tag string* (e.g. `DEFAULT` or a named `.trans` tag; only single-identity and `TRANS <numeric>` transforms produce numeric tags), so `scuff-integrate`'s `.SIFlux` autodetect then sorted/grouped on data columns instead of (tag, SD index): each (source,dest) frequency sweep shattered into single-row groups → the reported `Interp1D` abort. Fixed by advancing the column position for non-numeric fields in the reading pass (they remain stored as zero).
+  2. `RowSorter::operator()` (`libs/libhmat/Sort.cc`): returned `true` for rows with *identical* sort keys, violating `std::sort`'s strict-weak-ordering requirement — one duplicated frequency in the user's OmegaFile (identical tag/SD/omega rows) made libstdc++'s unguarded insertion sort run off the row-index array (ASan: heap-buffer-overflow inside `std::sort`), scrambling the grouping (same `Interp1D` symptom) and corrupting memory. The comparator's loop increment also read `SortColumns[size]` out of bounds on every full walk. Fixed: comparator returns `false` for equivalent rows and the loop no longer over-increments.
+  3. `scuff-integrate.cc` temperature lookup: `TemperatureMatrix->GetEntryD(nTemp, SourceObject+1)` — but `SourceObject = SD/10` is already 1-based and column 0 of the temperature matrix is the environment. Lower-index source objects read the *wrong object's* temperature, giving vanishing integrals whenever that wrong temperature equalled the environment temperature (exactly the `--Temperature 0 300 --Temperature 1 800 --Temperature 2 300` pattern in the issues → all integrals for source object 1 silently zero, since pcubature then sees an identically-zero integrand); the highest-index source object read *past the end of the matrix* (ASan: heap-buffer-overflow at `scuff-integrate.cc:545`; heap garbage as the temperature in plain builds). Fixed to `GetEntryD(nTemp, SourceObject)`. Diagnosed via a gdb/printf-instrumented build: the integrand received correct spectral values yet `pcubature` "converged" to zero after the first rule because ΔΘ ≡ 0.
+  4. Per-destination totals rows: the accumulator reset `memset` was guarded by `SourceObject==0`, unreachable for object-indexed SD values (SD ≥ 11), so totals accumulated across geometrical transformations; totals were printed after source `NSource-1` instead of the last source `NSource` (premature, and never with all contributions); the totals rows printed `DataColumns[ParmColumns[np]]` instead of `ParmColumns[np]-1` (frequency instead of tag); and both SD output columns were written without a trailing space, gluing them to the following column. Fixed (allocation is zeroed via `mallocEC`; per-destination slots are re-zeroed after each totals row).
+- **Hardening in the same code paths:** column-range checks compared column indices against the *row* count `NR`, silently accepting out-of-range columns whose `GetEntryD` reads past matrix rows; now bounded by `NC`. Frequency de-duplication now also collapses a duplicated first pair (`NSamples>0` instead of `>1`; duplicated X values make Interp1D's interior 4-point solves singular). Groups with fewer than two distinct frequency samples now abort with a diagnostic naming the file, row range and the likely causes (single-frequency OmegaFile, `--FreqRelTol`, DSI frequency lists).
+- **Verification:** `tests/unit/TestMain.cc` gained `hmatrix sort` (duplicate keys + data preservation) and `hmatrix text IO` (string-tag column alignment) unit tests; new CTest regression `tests/TestScuffIntegrate.py` (`ScuffIntegrate`) checks `scuff-integrate` on synthetic scuff-neq-style `.SIFlux` files with string and numeric tags against analytically integrated tabulated data (incl. per-destination totals rows and clean rejection of out-of-range `--DataColumn`). Reproduced and verified on real `scuff-neq` output for `examples/SiO2Spheres` (two-sphere geometry, 5-frequency OmegaFile, no TransFile → tag `0.0`): pre-fix, the ASan build aborted at the temperature-matrix overread and the plain build returned all-zero integrals; post-fix, integrated PAbs/PRad satisfy the two-sphere reciprocity relation to integration tolerance.
+
+### NanoComp fork sweep (2026-12-03, user request)
+- The NanoComp fork (`https://github.com/NanoComp/scuff-em.git`, branch `master`) contains 15 commits by Steven G. Johnson dated 2024-10-17 since the 2018 merge-base `9c6d0cb7`; five of them are cherry-picks of our own 2019–2020 commits (already in `oc`, often in better form — e.g. their GetYlm copy still has `m%1` where our fix uses `m%2`).
+- Applied from their sweep: the `abs()`→`fabs()` double-truncation fixes in `libs/libSpherical/zbsubs.c` (their commit `dc84dd1e`, our backlog item M-14 in `ai_notes/c++23-migration-plan-2026-10-26.md`) and the defensive `int Column = 1` in `tests/CheckSCUFFData.cc` (their `9c33a711`). Their other fixes (`libhmat` `DoDot` `A->N != B->N`, `!OmegaKBPoints` precedence, `AnalyticalDGFs` parenthesization) were already present on `oc`.
+- NanoComp has **no** fixes for #237/#229/#180 (the affected files are byte-identical to the 2018 upstream merge-base); their branch also carries wholesale CRLF churn, so fixes were re-applied by hand rather than cherry-picked.
+
+---
+
 ## 3. Bugs Not Yet Tested (Nontrivial / Needs Further Repro)
 
 ### #247 — Inconsistent polarizability results on different machines using `scuff-static`
@@ -107,11 +127,6 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/243>
 - **Summary:** `scuff-scatter` outputs NaN for E-field of a periodic PEC beam using the `examples/SiliconBeams` unit-cell mesh, `lambda = 1 um`, `pwDirection 0 0 -1`, `pwPolarization 1 0 0`.
 - **Repro info:** Use `examples/SiliconBeams` mesh with `MATERIAL PEC`, `Omega = 2*pi`, and an `EPFile` near/on the beam.
-
-### #237, #229, #180 — `[scuff-integrate] error: Interp1D: grid must have 2 or more data points`
-- **Links:** <https://github.com/HomerReid/scuff-em/issues/237>, <https://github.com/HomerReid/scuff-em/issues/229>, <https://github.com/HomerReid/scuff-em/issues/180>
-- **Summary:** Three separate users hit `Interp1D: grid must have 2 or more data points` when running `scuff-integrate` on `.SIFlux.EMTPFT` / `.SIFlux.DSI302` files with many frequency points. User in #229 suspects `scuff-integrate` mishandles `(sourceSurface, destSurface)` grouping so consecutive rows have identical frequency.
-- **Repro info:** Run `scuff-neq` on `examples/SiO2Spheres` with an `OmegaFile` (>2 frequencies), then run `scuff-integrate --DataFile <out>.SIFlux.EMTPFT --Temperature 0 300 --Temperature 1 800 --Temperature 2 300`.
 
 ### #234 — Segmentation fault while running `scuff-rf` test case
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/234>
