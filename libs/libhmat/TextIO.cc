@@ -190,6 +190,10 @@ void HMatrix::ImportFromText(const char *FileName, const char *Options)
      for(nt=0; nt<NumTokens; nt++)
       if ( !S2CD(Tokens[nt],&cdVal) )
        SetEntry(nr, nc++, cdVal);
+      else
+       nc++; /* non-numeric field: left at zero, but the column position
+                advances so that later fields align with the column
+                numbering determined by the first pass above */
      nr++;
    };
 
