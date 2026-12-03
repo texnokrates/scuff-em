@@ -440,6 +440,7 @@ void ComputeFIBBIData(RWGSurface *Sa, int nea,
   GetGCMEData MyGetGCMEData, *Data=&MyGetGCMEData;
   Data->Args=GetGCMEArgs;
   Data->GetFIBBIs=true;
+  Data->DeSingularize=false;
   Data->Args->NeedGC    = true;
   Data->Args->NeedForce = NeedForce;
   Data->ZHatAP = Sa->Panels[ Ea->iPPanel ]->ZHat;
