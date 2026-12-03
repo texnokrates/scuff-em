@@ -144,6 +144,21 @@ if(BUILD_TESTING)
     WORKING_DIRECTORY "${TMATRIX_CLI_DIR}"
     TIMEOUT 300
   )
+
+  # Regression test for --TransFile handling in scuff-scatter and scuff-ldos
+  # (upstream issue #245).
+  find_package(Python3 COMPONENTS Interpreter QUIET)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME TransFile
+      COMMAND "${CMAKE_COMMAND}" -E env
+        "OMP_NUM_THREADS=2"
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/TestTransFile.py"
+        "$<TARGET_FILE:scuff-scatter>"
+        "$<TARGET_FILE:scuff-ldos>"
+    )
+    set_tests_properties(TransFile PROPERTIES TIMEOUT 300)
+  endif()
 endif()
 
 add_subdirectory(unit)
