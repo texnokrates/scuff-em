@@ -355,14 +355,17 @@ int main(int argc, char *argv[])
   /***************************************************************/
   auto DataMatrix=std::make_unique<HMatrix>(DataFileName.c_str());
   int NR = DataMatrix->NR;
-  if ( ! (1<=FreqColumn && FreqColumn<=NR) )
-   ErrExit("--FreqColumn not in range [1,%i]",NR);
+  int NC = DataMatrix->NC;
+  /* the column-specification options refer to columns, so their valid
+     range is bounded by the number of columns NC (not rows NR) */
+  if ( ! (1<=FreqColumn && FreqColumn<=NC) )
+   ErrExit("--FreqColumn not in range [1,%i]",NC);
   for(int np=0; np<NumParms; np++)
-   if ( ! (1<=ParmColumns[np] && ParmColumns[np]<=NR) )
-    ErrExit("--ParmColumn %i not in range [1,%i]",ParmColumns[np],NR);
+   if ( ! (1<=ParmColumns[np] && ParmColumns[np]<=NC) )
+    ErrExit("--ParmColumn %i not in range [1,%i]",ParmColumns[np],NC);
   for(int nd=0; nd<NumData; nd++)
-   if ( ! (1<=DataColumns[nd] && DataColumns[nd]<=NR) )
-    ErrExit("--DataColumn %i not in range [1,%i]",DataColumns[nd],NR);
+   if ( ! (1<=DataColumns[nd] && DataColumns[nd]<=NC) )
+    ErrExit("--DataColumn %i not in range [1,%i]",DataColumns[nd],NC);
 
   /***************************************************************/
   /* sort by parameter values, then by frequency                 */
@@ -542,7 +545,14 @@ int main(int argc, char *argv[])
       { 
         if (TemperatureMatrix)
          { MyID.TEnvironment = TemperatureMatrix->GetEntryD(nTemp,0);
-           MyID.Temperature  = TemperatureMatrix->GetEntryD(nTemp,SourceObject+1);
+           /* SourceObject is 1-based (SDColumn entries are 10*src+dest with
+              src,dest >= 1) and column 0 of TemperatureMatrix is the
+              environment, so object #n lives in column n. Reading column
+              SourceObject+1 here both read the wrong object's temperature
+              (yielding vanishing integrals when it coincided with the
+              environment temperature) and ran off the end of the matrix
+              for the highest-index source object. */
+           MyID.Temperature  = TemperatureMatrix->GetEntryD(nTemp,SourceObject);
          };
            
         MyID.LogFile=nullptr;
