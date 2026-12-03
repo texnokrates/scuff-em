@@ -95,14 +95,13 @@ using iwAIData = struct iwAIData
  {
    RWGGeometry *G=nullptr;
    HVector *KN=nullptr;
-   RWGPort **Ports=nullptr;
-   int NumPorts=0;
-   cdouble *PortCurrents=nullptr;
+   const std::vector<RWGPort> *Ports=nullptr;
+   const std::vector<cdouble> *PortCurrents=nullptr;
    cdouble IK=0.0;
-   double *X1=nullptr, *X2=nullptr;
+   const double *X1=nullptr, *X2=nullptr;
  };
 
-void iwaIntegrand(unsigned ndim, const double *x, void *params, 
+void iwaIntegrand(unsigned ndim, const double *x, void *params,
                   unsigned fdim, double *fval)
 {
   (void) ndim;
@@ -112,12 +111,11 @@ void iwaIntegrand(unsigned ndim, const double *x, void *params,
 
   RWGGeometry *G        = iwAID->G;
   HVector *KN           = iwAID->KN;
-  RWGPort **Ports       = iwAID->Ports;
-  int NumPorts          = iwAID->NumPorts;
-  cdouble *PortCurrents = iwAID->PortCurrents;
+  const std::vector<RWGPort> *Ports         = iwAID->Ports;
+  const std::vector<cdouble> *PortCurrents  = iwAID->PortCurrents;
   cdouble IK            = iwAID->IK;
-  double *X1            = iwAID->X1;
-  double *X2            = iwAID->X2;
+  const double *X1      = iwAID->X1;
+  const double *X2      = iwAID->X2;
 
   double Tau=x[0];
   double X[3], X2mX1[3];
@@ -136,9 +134,9 @@ void iwaIntegrand(unsigned ndim, const double *x, void *params,
   iwAI=0.0;
   for(BFIndex=0, ns=0; ns<G->NumSurfaces; ns++)
    for(S=G->Surfaces[ns], ne=0; ne<S->NumEdges; ne++, BFIndex++)
-    { 
+    {
       E=S->Edges[ne];
-  
+
       if ( VecDistance(X, E->Centroid) > 3.0*E->Radius )
        GetEdgeiwA_Multipole(S, ne, IK, X, iwA);
       else
@@ -158,46 +156,42 @@ void iwaIntegrand(unsigned ndim, const double *x, void *params,
   /*--------------------------------------------------------------*/
   /*- contributions of driven ports ------------------------------*/
   /*--------------------------------------------------------------*/
-  int nPort, nPanel, PanelIndex, iQ;
   cdouble PortCurrent, Weight, PhiA[4];
-  RWGPort *Port;
-  for(nPort=0; nPort<NumPorts; nPort++)
-   { 
-     PortCurrent=PortCurrents[nPort];
-     if (PortCurrent==0.0) 
+  for(size_t nPort=0; nPort<Ports->size(); nPort++)
+   {
+     PortCurrent=(*PortCurrents)[nPort];
+     if (PortCurrent==0.0)
       continue;
-     Port=Ports[nPort];
-     
+     const RWGPort *Port=&((*Ports)[nPort]);
+
      /*--------------------------------------------------------------*/
      /*- contribution of panels on positive edge of port ------------*/
      /*--------------------------------------------------------------*/
-     S = Port->PSurface;
-     Weight = PortCurrent / Port->PPerimeter;
-     for(nPanel=0; nPanel<Port->NumPEdges; nPanel++)
-      { 
-        PanelIndex   = Port->PPanelIndices[nPanel];
-        iQ           = Port->PPaneliQs[nPanel];
-        
-        GetPanelPotentials(S, PanelIndex, iQ, IK, X, PhiA);
-        iwAI -= Weight * ( PhiA[1]*X2mX1[0] + PhiA[2]*X2mX1[1] + PhiA[3]*X2mX1[2] );
+     if ( !Port->P.IsEmpty() )
+      {
+        Weight = PortCurrent / Port->P.Perimeter;
+        for(const RWGPortEdge &Edge : Port->P.Edges)
+         {
+           GetPanelPotentials(Edge.Surface, Edge.PanelIndex, Edge.PaneliQ, IK, X, PhiA);
+           iwAI -= Weight * ( PhiA[1]*X2mX1[0] + PhiA[2]*X2mX1[1] + PhiA[3]*X2mX1[2] );
+         };
       };
-     
+
      /*--------------------------------------------------------------*/
      /*- contribution of panels on negative edge of port ------------*/
      /*--------------------------------------------------------------*/
-     S = Port->MSurface;
-     Weight = PortCurrent / Port->MPerimeter;
-     for(nPanel=0; nPanel<Port->NumMEdges; nPanel++)
-      { 
-        PanelIndex   = Port->MPanelIndices[nPanel];
-        iQ           = Port->MPaneliQs[nPanel];
-        
-        GetPanelPotentials(S, PanelIndex, iQ, IK, X, PhiA);
-        iwAI += Weight * ( PhiA[1]*X2mX1[0] + PhiA[2]*X2mX1[1] + PhiA[3]*X2mX1[2] );
+     if ( !Port->M.IsEmpty() )
+      {
+        Weight = PortCurrent / Port->M.Perimeter;
+        for(const RWGPortEdge &Edge : Port->M.Edges)
+         {
+           GetPanelPotentials(Edge.Surface, Edge.PanelIndex, Edge.PaneliQ, IK, X, PhiA);
+           iwAI += Weight * ( PhiA[1]*X2mX1[0] + PhiA[2]*X2mX1[1] + PhiA[3]*X2mX1[2] );
+         };
       };
 
    };
-  
+
   /*--------------------------------------------------------------*/
   /*--------------------------------------------------------------*/
   /*--------------------------------------------------------------*/
@@ -211,17 +205,17 @@ if (LogFile)
 /* compute the line integral \int iwA dl over the straight     */
 /* line connecting X1 to X2                                    */
 /***************************************************************/
-cdouble iwAIntegral(RWGGeometry *G, HVector *KN, 
-                    RWGPort **Ports, int NumPorts, cdouble *PortCurrents,
-                    cdouble IK, double *X1, double *X2, double RefVal)
+cdouble iwAIntegral(RWGGeometry *G, HVector *KN,
+                    const std::vector<RWGPort> &Ports,
+                    const std::vector<cdouble> &PortCurrents,
+                    cdouble IK, const double *X1, const double *X2, double RefVal)
 {
   iwAIData MyiwAIData, *iwAID=&MyiwAIData;
 
   iwAID->G=G;
   iwAID->KN=KN;
-  iwAID->Ports=Ports;
-  iwAID->NumPorts=NumPorts;
-  iwAID->PortCurrents=PortCurrents;
+  iwAID->Ports=&Ports;
+  iwAID->PortCurrents=&PortCurrents;
   iwAID->IK=IK;
   iwAID->X1=X1;
   iwAID->X2=X2;
@@ -246,7 +240,8 @@ cdouble iwAIntegral(RWGGeometry *G, HVector *KN,
 /***************************************************************/
 /***************************************************************/
 void ComputePanelCharges(RWGGeometry *G, HVector *KN,
-                         RWGPort **Ports, int NumPorts, cdouble *PortCurrents,
+                         const std::vector<RWGPort> &Ports,
+                         const std::vector<cdouble> &PortCurrents,
                          cdouble Omega, cdouble *PanelCharges)
 {
   int NumPanels = G->TotalPanels;
@@ -257,18 +252,18 @@ void ComputePanelCharges(RWGGeometry *G, HVector *KN,
   /*--------------------------------------------------------------*/
   /*- contributions of interior edges  ---------------------------*/
   /*--------------------------------------------------------------*/
-  int BFIndex, ns, ne; 
+  int BFIndex, ns, ne;
   RWGSurface *S;
   RWGEdge *E;
   int PIOffset;
   if ( ContribOnly==0 || ContribOnly==INTERIORPOTENTIAL )
    for(BFIndex=0, ns=0; ns<G->NumSurfaces; ns++)
-    { 
+    {
       S=G->Surfaces[ns];
       PIOffset=G->PanelIndexOffset[ns];
 
       for(ne=0; ne<S->NumEdges; ne++, BFIndex++)
-       { 
+       {
          E=S->Edges[ne];
          PanelCharges[PIOffset + E->iPPanel] += KN->GetEntry(BFIndex) * E->Length  / IW;
          PanelCharges[PIOffset + E->iMPanel] -= KN->GetEntry(BFIndex) * E->Length  / IW;
@@ -278,41 +273,45 @@ void ComputePanelCharges(RWGGeometry *G, HVector *KN,
   /*--------------------------------------------------------------*/
   /*- contributions of driven ports ------------------------------*/
   /*--------------------------------------------------------------*/
-  int nPort, nPanel;
-  RWGPort *Port;
   cdouble PortCurrent;
   if ( ContribOnly==0 || ContribOnly==PORTPOTENTIAL )
-   for(nPort=0; nPort<NumPorts; nPort++)
-    { 
+   for(size_t nPort=0; nPort<Ports.size(); nPort++)
+    {
       PortCurrent=PortCurrents[nPort];
       if (PortCurrent==0.0) continue;
-      Port=Ports[nPort];
- 
-      S=Ports[nPort]->PSurface;
-      PIOffset=G->PanelIndexOffset[S->Index];
-      for(nPanel=0; nPanel<Port->NumPEdges; nPanel++)
-       PanelCharges[PIOffset + Port->PPanelIndices[nPanel]] 
-        -= Port->PLengths[nPanel]*PortCurrent/(IW*Port->PPerimeter);
- 
-      S=Ports[nPort]->MSurface;
-      PIOffset=G->PanelIndexOffset[S->Index];
-      for(nPanel=0; nPanel<Port->NumMEdges; nPanel++)
-       PanelCharges[PIOffset + Port->MPanelIndices[nPanel]]
-        += Port->MLengths[nPanel]*PortCurrent/(IW*Port->MPerimeter);
+      const RWGPort *Port=&Ports[nPort];
+
+      if ( !Port->P.IsEmpty() )
+       for(const RWGPortEdge &Edge : Port->P.Edges)
+        {
+          PIOffset=G->PanelIndexOffset[Edge.Surface->Index];
+          PanelCharges[PIOffset + Edge.PanelIndex]
+           -= Edge.Length*PortCurrent/(IW*Port->P.Perimeter);
+        };
+
+      if ( !Port->M.IsEmpty() )
+       for(const RWGPortEdge &Edge : Port->M.Edges)
+        {
+          PIOffset=G->PanelIndexOffset[Edge.Surface->Index];
+          PanelCharges[PIOffset + Edge.PanelIndex]
+           += Edge.Length*PortCurrent/(IW*Port->M.Perimeter);
+        };
     };
- 
+
 }
 
 /***************************************************************/
 /***************************************************************/
 /***************************************************************/
 void GetPortVoltages(RWGGeometry *G, HVector *KN,
-                     RWGPort **Ports, int NumPorts, cdouble *PortCurrents,
+                     const std::vector<RWGPort> &Ports,
+                     const std::vector<cdouble> &PortCurrents,
                      cdouble Omega, cdouble *PortVoltages)
 {
+  size_t NumPorts=Ports.size();
   cdouble IK = II*Omega;
 
-  memset(PortVoltages,0,NumPorts*sizeof(cdouble)); 
+  memset(PortVoltages,0,NumPorts*sizeof(cdouble));
 
   /***************************************************************/
   /* PanelCharges is a statically-maintained vector that stores  */
@@ -333,7 +332,7 @@ void GetPortVoltages(RWGGeometry *G, HVector *KN,
   /* do a first pass through all interior edges and all driven   */
   /* ports to compute the total charge on each panel.            */
   /***************************************************************/
-  ComputePanelCharges(G, KN, Ports, NumPorts, PortCurrents, Omega, PanelCharges);
+  ComputePanelCharges(G, KN, Ports, PortCurrents, Omega, PanelCharges);
 
   /***************************************************************/
   /* ok, now that we know the charge on all panels, go through   */
@@ -346,55 +345,57 @@ void GetPortVoltages(RWGGeometry *G, HVector *KN,
    {
      cdouble VP, VM;
      Log("   scalar potential contribution");
-     RWGPort *Port;
-     RWGSurface *DestSurface, *SourceSurface;
-     RWGPanel *DestPanel, *SourcePanel;
-     int iDestPanel, iSourcePanel, PIOffset;
-     int iQDest;
-     double *EV[2];  // edge vertices 
+     const RWGPort *Port;
+     RWGSurface *SourceSurface;
+     RWGPanel *SourcePanel;
+     int iSourcePanel, PIOffset;
+     double *EV[2];  // edge vertices
      double *PV[3];  // panel vertices
-     for(int nPort=0; nPort<NumPorts; nPort++)
-      { 
-        Port=Ports[nPort];
+     for(size_t nPort=0; nPort<NumPorts; nPort++)
+      {
+        Port=&Ports[nPort];
 
         /*--------------------------------------------------------------*/
         /*- average the scalar potential over all positive port edges   */
         /*--------------------------------------------------------------*/
         VP=0.0;
-        DestSurface=Port->PSurface;
-        for(int npe=0; npe<Port->NumPEdges; npe++)
-         { iDestPanel = Port->PPanelIndices[npe];
-           DestPanel  = DestSurface->Panels[iDestPanel];
-           iQDest     = Port->PPaneliQs[npe];
-           EV[0]      = DestSurface->Vertices + 3*(DestPanel->VI[ (iQDest+1)%3 ]);
-           EV[1]      = DestSurface->Vertices + 3*(DestPanel->VI[ (iQDest+2)%3 ]);
+        for(const RWGPortEdge &DestEdge : Port->P.Edges)
+         {
+           RWGSurface *DestSurface=DestEdge.Surface;
+           RWGPanel *DestPanel    = DestSurface->Panels[DestEdge.PanelIndex];
+           int iQDest             = DestEdge.PaneliQ;
+           EV[0]                  = DestSurface->Vertices + 3*(DestPanel->VI[ (iQDest+1)%3 ]);
+           EV[1]                  = DestSurface->Vertices + 3*(DestPanel->VI[ (iQDest+2)%3 ]);
            for(int ns=0; ns<G->NumSurfaces; ns++)
-            for(SourceSurface=G->Surfaces[ns], PIOffset=G->PanelIndexOffset[ns], 
+            for(SourceSurface=G->Surfaces[ns], PIOffset=G->PanelIndexOffset[ns],
                 iSourcePanel=0; iSourcePanel<SourceSurface->NumPanels; iSourcePanel++)
              {
                SourcePanel = SourceSurface->Panels[iSourcePanel];
                PV[0] = SourceSurface->Vertices + 3*(SourcePanel->VI[0]);
                PV[1] = SourceSurface->Vertices + 3*(SourcePanel->VI[1]);
                PV[2] = SourceSurface->Vertices + 3*(SourcePanel->VI[2]);
-               VP += 2.0*ZVAC*PanelCharges[ iSourcePanel + PIOffset ] 
+               VP += 2.0*ZVAC*PanelCharges[ iSourcePanel + PIOffset ]
                       * GetEdgePanelInteraction(PV, EV, Omega);
              };
          };
-        VP /= (double)(Port->NumPEdges);
+        if ( !Port->P.IsEmpty() )
+         VP /= static_cast<double>(Port->P.Edges.size());
 
         /*--------------------------------------------------------------*/
         /*- average the scalar potential over all negative port edges   */
+        /*-(the negative terminal contributes nothing if it is empty,  -*/
+        /*- i.e. if it has been placed at spatial infinity)            -*/
         /*--------------------------------------------------------------*/
         VM=0.0;
-        DestSurface=Port->MSurface;
-        for(int npe=0; npe<Port->NumMEdges; npe++)
-         { iDestPanel = Port->MPanelIndices[npe];
-           DestPanel  = DestSurface->Panels[iDestPanel];
-           iQDest     = Port->MPaneliQs[npe];
-           EV[0]      = DestSurface->Vertices + 3*(DestPanel->VI[ (iQDest+1)%3 ]);
-           EV[1]      = DestSurface->Vertices + 3*(DestPanel->VI[ (iQDest+2)%3 ]);
+        for(const RWGPortEdge &DestEdge : Port->M.Edges)
+         {
+           RWGSurface *DestSurface=DestEdge.Surface;
+           RWGPanel *DestPanel    = DestSurface->Panels[DestEdge.PanelIndex];
+           int iQDest             = DestEdge.PaneliQ;
+           EV[0]                  = DestSurface->Vertices + 3*(DestPanel->VI[ (iQDest+1)%3 ]);
+           EV[1]                  = DestSurface->Vertices + 3*(DestPanel->VI[ (iQDest+2)%3 ]);
            for(int ns=0; ns<G->NumSurfaces; ns++)
-            for(SourceSurface=G->Surfaces[ns], PIOffset=G->PanelIndexOffset[ns], 
+            for(SourceSurface=G->Surfaces[ns], PIOffset=G->PanelIndexOffset[ns],
                 iSourcePanel=0; iSourcePanel<SourceSurface->NumPanels; iSourcePanel++)
              {
                SourcePanel = SourceSurface->Panels[iSourcePanel];
@@ -405,13 +406,13 @@ void GetPortVoltages(RWGGeometry *G, HVector *KN,
                       * GetEdgePanelInteraction(PV, EV, Omega);
              };
          };
-        VM /= (double)(Port->NumMEdges);
+        if ( !Port->M.IsEmpty() )
+         VM /= static_cast<double>(Port->M.Edges.size());
 
         PortVoltages[nPort] = VP - VM;
 
-      }; // for(int nPort=0; nPort<NumPorts; nPort++)
+      }; // for(size_t nPort=0; nPort<NumPorts; nPort++)
 
-     // for(int nPort=0; nPort<NumPorts; nPort++)
    }; //if( UseAveragePotentials==false )
 
   /***************************************************************/
@@ -421,11 +422,21 @@ void GetPortVoltages(RWGGeometry *G, HVector *KN,
   cdouble iwAI;
   Log("   vector potential contribution");
   if ( ContribOnly==0 || ContribOnly==IWAINTEGRAL )
-   for(int nPort=0; nPort<NumPorts; nPort++)
-    { iwAI=iwAIntegral(G, KN, Ports, NumPorts, PortCurrents, IK,
-                       Ports[nPort]->PRefPoint, Ports[nPort]->MRefPoint,
+   for(size_t nPort=0; nPort<NumPorts; nPort++)
+    {
+      const RWGPort *Port=&Ports[nPort];
+      if ( Port->M.IsEmpty() )
+       { /* the negative terminal is at spatial infinity; the line
+            integral of iwA from the positive to the negative terminal
+            is not defined and is skipped */
+         Log("Port %zu: negative terminal at infinity; "
+             "skipping vector-potential contribution to port voltage",nPort+1);
+         continue;
+       };
+      iwAI=iwAIntegral(G, KN, Ports, PortCurrents, IK,
+                       Port->P.RefPoint, Port->M.RefPoint,
                        abs(PortVoltages[nPort]));
       PortVoltages[nPort] += iwAI;
-    }; 
+    };
 
 }

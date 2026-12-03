@@ -61,11 +61,13 @@ using namespace scuff;
 /***************************************************************/
 /***************************************************************/
 void ProcessEPFile(RWGGeometry *G, HVector *KN, cdouble Omega,
-                   RWGPort **Ports, int NumPorts, cdouble *PortCurrents,
+                   const std::vector<RWGPort> &Ports,
+                   const std::vector<cdouble> &PortCurrents,
                    const char *EPFile, const char *FileBase);
 
 void ProcessFVMesh(RWGGeometry *G, HVector *KN, cdouble Omega,
-                   RWGPort **Ports, int NumPorts, cdouble *PortCurrents,
+                   const std::vector<RWGPort> &Ports,
+                   const std::vector<cdouble> &PortCurrents,
                    const char *FVMesh, const char *FileBase);
 
 /***************************************************************/
@@ -173,20 +175,20 @@ int main(int argc, char *argv[])
   std::unique_ptr<HMatrix> M(G->AllocateBEMMatrix());
   std::unique_ptr<HVector> KN(G->AllocateRHSVector());
 
-  int NumPorts;
-  RWGPort **Ports=ParsePortFile(G.get(), PortFile.c_str(), &NumPorts);
+  std::vector<RWGPort> Ports=ParsePortFile(G.get(), PortFile.c_str());
+  int NumPorts=static_cast<int>(Ports.size());
 
   if (PlotPorts)
    {
      fprintf(stderr,"--PlotPorts option was specified; plotting ports ONLY.\n");
-     for(int np=0; np<NumPorts; np++)
-      { fprintf(stderr," Port %2i, positive edge: %i edges (perimeter %e)\n", np,
-                         Ports[np]->NumPEdges, Ports[np]->PPerimeter);
-        fprintf(stderr," Port %2i, negative edge: %i edges (perimeter %e)\n", np,
-                         Ports[np]->NumMEdges, Ports[np]->MPerimeter);
+     for(size_t np=0; np<Ports.size(); np++)
+      { fprintf(stderr," Port %2zu, positive edge: %zu edges (perimeter %e)\n", np+1,
+                         Ports[np].P.Edges.size(), Ports[np].P.Perimeter);
+        fprintf(stderr," Port %2zu, negative edge: %zu edges (perimeter %e)\n", np+1,
+                         Ports[np].M.Edges.size(), Ports[np].M.Perimeter);
       };
 
-     PlotPortsInGMSH(Ports, NumPorts, "%s.ports.pp", GetFileBase(G->GeoFileName));
+     PlotPortsInGMSH(Ports, "%s.ports.pp", GetFileBase(G->GeoFileName));
      fprintf(stderr,"RF ports plotted to file %s.ports.pp.\n",GetFileBase(G->GeoFileName));
      fprintf(stderr,"Thank you for your support.\n");
      return 0;   /* legacy exited with status 1 on this success path */
@@ -385,7 +387,7 @@ int main(int argc, char *argv[])
             std::fill(PortCurrents.begin(), PortCurrents.end(), cdouble(0.0,0.0));
             PortCurrents[np]=1.0;
             KN->Zero();
-            AddPortContributionsToRHS(G.get(), Ports, NumPorts, PortCurrents.data(), Omega, KN.get());
+            AddPortContributionsToRHS(G.get(), Ports, PortCurrents, Omega, KN.get());
 
             /*--------------------------------------------------------------*/
             /*--------------------------------------------------------------*/
@@ -413,7 +415,7 @@ int main(int argc, char *argv[])
                 }
                printf("{Q,P} before (WO) = %s %s %s %s\n",CD2S(Charge),CD2S(DPM[0]),CD2S(DPM[1]),CD2S(DPM[2]));
 
-               AddPortContributionsToPSD(G.get(), Ports, NumPorts, PortCurrents.data(), Omega, PSD.get());
+               AddPortContributionsToPSD(G.get(), Ports, PortCurrents, Omega, PSD.get());
                G->PlotSurfaceCurrents(PSD.get(), Omega, "%s_Before(W).pp",GetFileBase(G->GeoFileName));
 
                Charge=0.0; DPM[0]=DPM[1]=DPM[2]=0.0;
@@ -459,7 +461,7 @@ int main(int argc, char *argv[])
                 }
                printf("{Q,P} after (WO) = %s %s %s %s\n",CD2S(Charge),CD2S(DPM[0]),CD2S(DPM[1]),CD2S(DPM[2]));
 
-               AddPortContributionsToPSD(G.get(), Ports, NumPorts, PortCurrents.data(), Omega, PSD.get());
+               AddPortContributionsToPSD(G.get(), Ports, PortCurrents, Omega, PSD.get());
                G->PlotSurfaceCurrents(PSD.get(), Omega, "%s_AfterW.pp",GetFileBase(G->GeoFileName));
 
                Charge=DPM[0]=DPM[1]=DPM[2]=0.0;
@@ -474,7 +476,7 @@ int main(int argc, char *argv[])
              };
 
             Log("  computing port voltages");
-            GetPortVoltages(G.get(), KN.get(), Ports, NumPorts, PortCurrents.data(), Omega, PortVoltages.data());
+            GetPortVoltages(G.get(), KN.get(), Ports, PortCurrents, Omega, PortVoltages.data());
 
             /* note: the entry in the Z-matrix is the complex conjugate */
             /* of the measured port voltage, because the Z-matrix is    */
@@ -528,7 +530,7 @@ int main(int argc, char *argv[])
           PortCurrents[np]=cdouble( PCList->GetEntryD(nf, 2*np+1),
                                     PCList->GetEntryD(nf, 2*np+2));
          KN->Zero();
-         AddPortContributionsToRHS(G.get(), Ports, NumPorts, PortCurrents.data(), Omega, KN.get());
+         AddPortContributionsToRHS(G.get(), Ports, PortCurrents, Omega, KN.get());
 
          /*--------------------------------------------------------------*/
          /*- solve the system and evaluate the radiated fields   --------*/
@@ -537,12 +539,12 @@ int main(int argc, char *argv[])
          M->LUSolve(KN.get());
          
          for(int n=0; n<nEPFiles; n++)
-          ProcessEPFile(G.get(), KN.get(), Omega, Ports, NumPorts,
-                        PortCurrents.data(), EPFiles[n].c_str(), FileBase.c_str());
+          ProcessEPFile(G.get(), KN.get(), Omega, Ports,
+                        PortCurrents, EPFiles[n].c_str(), FileBase.c_str());
 
          for(int n=0; n<nFVMeshes; n++)
-          ProcessFVMesh(G.get(), KN.get(), Omega, Ports, NumPorts,
-                        PortCurrents.data(), FVMeshes[n].c_str(), FileBase.c_str());
+          ProcessFVMesh(G.get(), KN.get(), Omega, Ports,
+                        PortCurrents, FVMeshes[n].c_str(), FileBase.c_str());
 
        };
 

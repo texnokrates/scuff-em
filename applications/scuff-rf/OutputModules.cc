@@ -56,68 +56,60 @@ void GetPanelPotentials2(RWGSurface *O, int np, int iQ,
 /***************************************************************/
 /***************************************************************/
 /***************************************************************/
-void GetFieldOfDrivenPorts(RWGPort **Ports, int NumPorts, 
-                           cdouble *PortCurrents, 
-                           cdouble Omega, double *X, cdouble *EH)
+static void GetFieldOfDrivenPorts(const std::vector<RWGPort> &Ports,
+                                  const std::vector<cdouble> &PortCurrents,
+                                  cdouble Omega, double *X, cdouble *EH)
 {
-  int nPort;
-  RWGPort *Port;
-  RWGSurface *S;
-  int nPanel, PanelIndex, iQ;
-  cdouble PortCurrent, Weight;
   cdouble A[3], CurlA[3], GradPhi[3];
   cdouble IZK=II*ZVAC*Omega, IZoK=II*ZVAC/Omega;
 
   std::fill(EH, EH+6, cdouble(0.0,0.0));
-  for(nPort=0; nPort<NumPorts; nPort++)
+  for(size_t nPort=0; nPort<Ports.size(); nPort++)
    {
-     PortCurrent=PortCurrents[nPort];
-     if (PortCurrent==0.0) continue;
-     Port=Ports[nPort];
-     
+     if (PortCurrents[nPort]==0.0) continue;
+     const RWGPort *Port=&Ports[nPort];
+
      /***************************************************************/
      /* contributions of panels on the positive side of the port    */
      /***************************************************************/
-     S=Port->PSurface;
-     Weight=PortCurrent/(Port->PPerimeter);
-     for(nPanel=0; nPanel<Port->NumPEdges; nPanel++)
-      { 
-        PanelIndex  = Port->PPanelIndices[nPanel];
-        iQ          = Port->PPaneliQs[nPanel];
+     if ( !Port->P.IsEmpty() )
+      {
+        cdouble Weight=PortCurrents[nPort]/(Port->P.Perimeter);
+        for(const RWGPortEdge &Edge : Port->P.Edges)
+         {
+           GetPanelPotentials2(Edge.Surface, Edge.PanelIndex, Edge.PaneliQ,
+                               Omega, X, A, CurlA, GradPhi );
 
-        GetPanelPotentials2(S, PanelIndex, iQ, Omega, X, A, CurlA, GradPhi );
+           EH[0] -= Weight*(IZK*A[0] - IZoK*GradPhi[0]);
+           EH[1] -= Weight*(IZK*A[1] - IZoK*GradPhi[1]);
+           EH[2] -= Weight*(IZK*A[2] - IZoK*GradPhi[2]);
+           EH[3] -= Weight*CurlA[0];
+           EH[4] -= Weight*CurlA[1];
+           EH[5] -= Weight*CurlA[2];
+         }; // for(const RWGPortEdge &Edge : Port->P.Edges)
+      };
 
-        EH[0] -= Weight*(IZK*A[0] - IZoK*GradPhi[0]); 
-        EH[1] -= Weight*(IZK*A[1] - IZoK*GradPhi[1]); 
-        EH[2] -= Weight*(IZK*A[2] - IZoK*GradPhi[2]); 
-        EH[3] -= Weight*CurlA[0]; 
-        EH[4] -= Weight*CurlA[1]; 
-        EH[5] -= Weight*CurlA[2]; 
-
-      }; // for nPanel=0; nPanel<Port->NumPEdges; nPanel++)
-     
      /***************************************************************/
      /* contributions of panels on the negative side of the port    */
      /***************************************************************/
-     S=Port->MSurface;
-     Weight=PortCurrent/(Port->MPerimeter);
-     for(nPanel=0; nPanel<Port->NumMEdges; nPanel++)
-      { 
-        PanelIndex  = Port->MPanelIndices[nPanel];
-        iQ          = Port->MPaneliQs[nPanel];
+     if ( !Port->M.IsEmpty() )
+      {
+        cdouble Weight=PortCurrents[nPort]/(Port->M.Perimeter);
+        for(const RWGPortEdge &Edge : Port->M.Edges)
+         {
+           GetPanelPotentials2(Edge.Surface, Edge.PanelIndex, Edge.PaneliQ,
+                               Omega, X, A, CurlA, GradPhi );
 
-        GetPanelPotentials2(S, PanelIndex, iQ, Omega, X, A, CurlA, GradPhi );
+           EH[0] += Weight*(IZK*A[0] - IZoK*GradPhi[0]);
+           EH[1] += Weight*(IZK*A[1] - IZoK*GradPhi[1]);
+           EH[2] += Weight*(IZK*A[2] - IZoK*GradPhi[2]);
+           EH[3] += Weight*CurlA[0];
+           EH[4] += Weight*CurlA[1];
+           EH[5] += Weight*CurlA[2];
+         }; // for(const RWGPortEdge &Edge : Port->M.Edges)
+      };
 
-        EH[0] += Weight*(IZK*A[0] - IZoK*GradPhi[0]); 
-        EH[1] += Weight*(IZK*A[1] - IZoK*GradPhi[1]); 
-        EH[2] += Weight*(IZK*A[2] - IZoK*GradPhi[2]); 
-        EH[3] += Weight*CurlA[0]; 
-        EH[4] += Weight*CurlA[1]; 
-        EH[5] += Weight*CurlA[2];
-
-      }; // for nPanel=0; nPanel<Port->NumPEdges; nPanel++)
-
-   }; // for(nPort=0; nPort<NumPorts; nPort++))
+   }; // for(size_t nPort=0; nPort<Ports.size(); nPort++)
 
 }
   
@@ -125,7 +117,8 @@ void GetFieldOfDrivenPorts(RWGPort **Ports, int NumPorts,
 /***************************************************************/
 /***************************************************************/
 void ProcessEPFile(RWGGeometry *G, HVector *KN, cdouble Omega,
-                   RWGPort **Ports, int NumPorts, cdouble *PortCurrents,
+                   const std::vector<RWGPort> &Ports,
+                   const std::vector<cdouble> &PortCurrents,
                    const char *EPFile, const char *FileBase)
 {
   /***************************************************************/
@@ -162,7 +155,7 @@ void ProcessEPFile(RWGGeometry *G, HVector *KN, cdouble Omega,
      X[2]=XMatrix->GetEntryD(np, 2);
      fprintf(FieldFile,"%e %e %e ",X[0],X[1],X[2]);
 
-     GetFieldOfDrivenPorts(Ports, NumPorts, PortCurrents, Omega, X, EH);
+     GetFieldOfDrivenPorts(Ports, PortCurrents, Omega, X, EH);
 
      for(nc=0; nc<6; nc++)
       { 
@@ -186,9 +179,8 @@ using RFMeshData = struct RFMeshData
  { RWGGeometry *G=nullptr;
    HVector *KN=nullptr;
    cdouble Omega=0.0;
-   RWGPort **Ports=nullptr;
-   int NumPorts=0;
-   cdouble *PortCurrents=nullptr;
+   const std::vector<RWGPort> *Ports=nullptr;
+   const std::vector<cdouble> *PortCurrents=nullptr;
  };
 
 std::unique_ptr<HMatrix> RFFluxMDF(void *UserData, HMatrix *XMatrix,
@@ -203,9 +195,8 @@ std::unique_ptr<HMatrix> RFFluxMDF(void *UserData, HMatrix *XMatrix,
   RWGGeometry *G    = Data->G;
   HVector *KN       = Data->KN;
   cdouble Omega     = Data->Omega;
-  RWGPort **Ports   = Data->Ports;
-  int NumPorts      = Data->NumPorts;
-  cdouble *PortCurrents = Data->PortCurrents;
+  const std::vector<RWGPort> &Ports     = *(Data->Ports);
+  const std::vector<cdouble> &PortCurrents = *(Data->PortCurrents);
 
   /* the MakeMeshPlot() convention is XMatrix(3,NX): rows are the
      coordinate components, columns the evaluation points */
@@ -233,7 +224,7 @@ std::unique_ptr<HMatrix> RFFluxMDF(void *UserData, HMatrix *XMatrix,
      XMatrix->GetEntriesD("0:2", nx, X);
 
      cdouble EH[6], *E=EH+0, *H=EH+3;
-     GetFieldOfDrivenPorts(Ports, NumPorts, PortCurrents, Omega, X, EH);
+     GetFieldOfDrivenPorts(Ports, PortCurrents, Omega, X, EH);
      for(int nc=0; nc<6; nc++)
       EH[nc] += FMatrix->GetEntry(nx, nc);
 
@@ -269,16 +260,16 @@ const char *PPOptions=
  "View.Visible = 0;\n";
 
 void ProcessFVMesh(RWGGeometry *G, HVector *KN, cdouble Omega,
-                   RWGPort **Ports, int NumPorts, cdouble *PortCurrents,
+                   const std::vector<RWGPort> &Ports,
+                   const std::vector<cdouble> &PortCurrents,
                    const char *FVMesh, const char *FileBase)
 {
   RFMeshData MyData;
   MyData.G            = G;
   MyData.KN           = KN;
   MyData.Omega        = Omega;
-  MyData.Ports        = Ports;
-  MyData.NumPorts     = NumPorts;
-  MyData.PortCurrents = PortCurrents;
+  MyData.Ports        = &Ports;
+  MyData.PortCurrents = &PortCurrents;
 
   /* MakeMeshPlot's signature is (MDFunc, UserData, MeshFile, TransFile,
      OutFileBase, PPOptions); there is no transformation file here, and

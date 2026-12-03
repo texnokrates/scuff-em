@@ -17,19 +17,22 @@
  * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
-/* 
- * RWGPorts.cc -- libRWG module for handling of 'ports' in 
+/*
+ * RWGPorts.cc -- scuff-rf module for handling of 'ports' in
  *             -- RF/microwave structures
- *                                         
- * homer reid  -- 9/2011                                        
- *                                         
+ *
+ * homer reid  -- 9/2011
  */
 
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <math.h>
-#include <time.h>
+#include <cctype>
+#include <cmath>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#include <utility>
+#include <vector>
 
 #include <libhrutil.h>
 #include <libhmat.h>
@@ -39,13 +42,7 @@
 
 #include "RWGPorts.h"
 
-#define ABSTOL 1.0e-8
-#define RELTOL 1.0e-4
-#define FREQ2OMEGA (2.0*M_PI/300.0)
 #define II cdouble(0.0,1.0)
-
-#define MAXEDGES 100           // max # of edges in (each half of) a port
-#define MAXPOLYGONVERTICES 30
 
 #ifdef USE_OPENMP
 #  include <omp.h>
@@ -54,102 +51,33 @@
 using namespace scuff;
 
 /***************************************************************/
-/* slightly tricky: the panels associated with what we call the*/
-/* 'positive edge' of an RWGPort are actually the *negative*   */
-/* of the two panels that define an RWG basis function         */
-/* straddling the port (in the sense that on these panels the  */
-/* current flows *toward* the Q vertex and is sunk there, as   */
-/* opposed to being sourced from there). this confounds the    */
-/* usual sense of positive and negative weights for the        */
-/* contributions of the two panels that make up the RWG basis  */
-/* function.                                                   */  
-/*                                                             */  
-/* to be precise: the panels indexed by the 'PPanelIndices'    */  
-/* array in the Port structure are the panels on the positive  */  
-/* side of the port, which makes them the negative of the two  */  
-/* panels in the RWG basis function to which they belong.      */  
 /***************************************************************/
-RWGPort *CreatePort(RWGSurface *PSurface, int NumPEdges, int *PEdgeIndices, 
-                    RWGSurface *MSurface, int NumMEdges, int *MEdgeIndices)
-{
-  RWGPort *P=(RWGPort *)malloc(sizeof *P);
-  RWGEdge *E;
+/***************************************************************/
 
-  P->PSurface       = PSurface;
-  P->NumPEdges     = NumPEdges;
-  P->PPanelIndices = (int *)malloc(NumPEdges*sizeof(int));
-  P->PPaneliQs     = (int *)malloc(NumPEdges*sizeof(int));
-  P->PLengths      = (double *)malloc(NumPEdges*sizeof(double));
-
-  P->MSurface       = MSurface;
-  P->NumMEdges     = NumMEdges;
-  P->MPanelIndices = (int *)malloc(NumMEdges*sizeof(int));
-  P->MPaneliQs     = (int *)malloc(NumMEdges*sizeof(int));
-  P->MLengths      = (double *)malloc(NumMEdges*sizeof(double));
-  
-  int ne, EI;
-
-  /***************************************************************/
-  /* gather info on the RWG edges that define the 'positive' side*/
-  /* of the port                                                 */
-  /***************************************************************/
-  P->PPerimeter=0.0;
-  for(ne=0; ne<NumPEdges; ne++)
-   { 
-     EI = PEdgeIndices[ne];
-     if ( EI<0 || EI>PSurface->NumExteriorEdges )
-      ErrExit("object %s(%s): invalid exterior edge index %i",
-               PSurface->Label,PSurface->MeshFileName,EI);
-     E=PSurface->HalfRWGEdges[EI];
-     P->PPanelIndices[ne]=E->iPPanel;
-     P->PPaneliQs[ne]=E->PIndex;
-     P->PLengths[ne]=E->Length;
-     P->PPerimeter+=E->Length;
-
-     if (ne==0) 
-      memcpy(P->PRefPoint, E->Centroid, 3*sizeof(double));
-   };
-
-  /***************************************************************/
-  /* gather info on the RWG edges that define the 'negative' side*/
-  /* of the port                                                 */
-  /***************************************************************/
-  P->MPerimeter=0.0;
-  for(ne=0; ne<NumMEdges; ne++)
-   {    
-     EI=MEdgeIndices[ne]; // 'minus edge index'
-     if ( EI<0 || EI>MSurface->NumExteriorEdges )
-      ErrExit("object %s(%s): invalid exterior edge index %i",
-               MSurface->Label,MSurface->MeshFileName,EI);
-     E=MSurface->HalfRWGEdges[EI];
-     P->MPanelIndices[ne]=E->iPPanel;
-     P->MPaneliQs[ne]=E->PIndex;
-     P->MLengths[ne]=E->Length;
-     P->MPerimeter+=E->Length;
-
-     if (ne==0) 
-      memcpy(P->MRefPoint, E->Centroid, 3*sizeof(double));
-   };
-
-  return P;
-
-} 
+/* slightly tricky: the panels associated with what we call the 'positive
+ * edge' of an RWGPort carry the *negative* of the RWG subdomain function
+ * associated with the port edge (in the sense that on these panels the
+ * current flows *toward* the apex vertex and is sunk there, as opposed to
+ * being sourced from there). Accordingly, throughout the code below the
+ * contributions of positive-terminal panels enter the field/RHS expressions
+ * with a minus sign, and the contributions of negative-terminal panels with
+ * a plus sign. */
 
 /***************************************************************/
 /* compute the normal to the triangle defined by three points  */
 /***************************************************************/
-void GetNormal(double *V1, double *V2, double *V3, double *Z)
-{ 
+static void GetNormal(double *V1, double *V2, double *V3, double *Z)
+{
   double A[3], B[3];
   VecSub(V2, V1, A);
   VecSub(V3, V2, B);
   VecCross(A, B, Z);
-} 
+}
 
 /***************************************************************/
 /* return the cosine of the angle between two 3-vectors ********/
 /***************************************************************/
-double CosAngle(double *L1, double *L2)
+static double CosAngle(double *L1, double *L2)
 {
   double L1L1 = L1[0]*L1[0] + L1[1]*L1[1] + L1[2]*L1[2];
   double L2L2 = L2[0]*L2[0] + L2[1]*L2[1] + L2[2]*L2[2];
@@ -158,11 +86,11 @@ double CosAngle(double *L1, double *L2)
 }
 
 /***************************************************************/
-/* return 1 if X lies on the line segment connecting V1 and V2 */
-/*  (more specifically: if the shortest distance from X to the */
-/*   line segment is <1e-6 * the length of the line segment)   */
+/* return true if X lies on the line segment connecting V1 and V2 */
+/*  (more specifically: if the shortest distance from X to the   */
+/*   line segment is <1e-6 * the length of the line segment)     */
 /***************************************************************/
-bool PointOnLineSegment(double *X, double *V1, double *V2)
+static bool PointOnLineSegment(double *X, double *V1, double *V2)
 {
   double A[3], B[3];
 
@@ -184,13 +112,13 @@ bool PointOnLineSegment(double *X, double *V1, double *V2)
   // (A2*B2 - AdB^2)  < 1e-12*B2*B2
 
   double AdB = A[0]*B[0] + A[1]*B[1] + A[2]*B[2];
-  if (AdB<0.0) 
+  if (AdB<0.0)
    return false;
-  if ( (A2*B2-AdB*AdB) > 1.0e-12*B2*B2 ) 
+  if ( (A2*B2-AdB*AdB) > 1.0e-12*B2*B2 )
    return false;
 
   return true;
- 
+
 }
 
 /***************************************************************/
@@ -212,10 +140,10 @@ bool PointOnLineSegment(double *X, double *V1, double *V2)
 /* If X coincides with one of the vertices, then the return    */
 /* value is true.                                              */
 /***************************************************************/
-bool PointInPolygon(double *X, double *V, int NumVertices)
+static bool PointInPolygon(double *X, double *V, int NumVertices)
 {
-  if (NumVertices==0) 
-   return false; 
+  if (NumVertices==0)
+   return false;
   else if (NumVertices==1)
    return VecEqualFloat(X,V);
   else if (NumVertices==2)
@@ -233,378 +161,493 @@ bool PointInPolygon(double *X, double *V, int NumVertices)
      if (AD>1.0e-12)
       return false;
    };
-  return true; 
+  return true;
 }
 
 /***************************************************************/
+/* construct a port-terminal entry for exterior edge #EI of S  */
 /***************************************************************/
-/***************************************************************/
-int FindEdgesInPolygon(RWGSurface *S, 
-                       double *PolygonVertices, int NumVertices,
-                       int *NewEdgeIndices)
+static RWGPortEdge MakeEdgePortEntry(RWGSurface *S, int EI)
 {
-  RWGEdge *E;
-  double *V1, *V2;
-  int Count=0;
+  RWGEdge *E=S->HalfRWGEdges[EI];
+  RWGPortEdge Entry;
+  Entry.Surface    = S;
+  Entry.PanelIndex = E->iPPanel;
+  Entry.PaneliQ    = E->PIndex;
+  Entry.Length     = E->Length;
+
+  double *V1=S->Vertices + 3*S->Panels[E->iPPanel]->VI[(E->PIndex+1)%3];
+  double *V2=S->Vertices + 3*S->Panels[E->iPPanel]->VI[(E->PIndex+2)%3];
+  for(int d=0; d<3; d++)
+   Entry.RefPoint[d]=0.5*(V1[d]+V2[d]);
+
+  return Entry;
+}
+
+/***************************************************************/
+/* append to Edges all exterior edges of S whose two endpoints */
+/* both lie within the given polygon (if NumVertices==2 this   */
+/* amounts to lying on the given line segment). Returns the    */
+/* number of edges appended.                                   */
+/***************************************************************/
+static int CollectEdgesInPolygon(RWGSurface *S, double *PolygonVertices,
+                                 int NumVertices,
+                                 std::vector<RWGPortEdge> &Edges)
+{
+  int NumAdded=0;
   for(int nei=0; nei<S->NumExteriorEdges; nei++)
-   { 
-     E=S->HalfRWGEdges[nei];
-     V1 = S->Vertices + 3*E->iV1;
-     V2 = S->Vertices + 3*E->iV2;
+   {
+     RWGEdge *E=S->HalfRWGEdges[nei];
+     double *V1 = S->Vertices + 3*E->iV1;
+     double *V2 = S->Vertices + 3*E->iV2;
 
      if (    PointInPolygon(V1, PolygonVertices, NumVertices)
-          && PointInPolygon(V2, PolygonVertices, NumVertices)  
+          && PointInPolygon(V2, PolygonVertices, NumVertices)
         )
-      { if (Count==MAXEDGES) return -1;
-        NewEdgeIndices[Count++]=nei;
+      { Edges.push_back(MakeEdgePortEntry(S, nei));
+        NumAdded++;
       };
    };
 
-  return Count;
+  return NumAdded;
 }
 
 /***************************************************************/
+/* append to Edges an entry for every panel in the geometry    */
+/* that has a vertex at (or within SnapTol of) point X.        */
+/* Returns the number of entries appended.                     */
 /***************************************************************/
-/***************************************************************/
-void AutoSelectRefPoints(RWGPort *Port)
-{ 
-  RWGSurface *PS = Port->PSurface, *MS = Port->MSurface;
-  RWGPanel *PPanel, *MPanel;
-  int iPPanel, iMPanel;
-  int PiQ, MiQ;
-  double *V1P, *V2P, *V1M, *V2M, VMidP[3], VMidM[3];
-  double ThisDistance, MinDistance=0.0;
+static int CollectPanelsAtPoint(RWGGeometry *G, const double X[3], double SnapTol,
+                                std::vector<RWGPortEdge> &Edges)
+{
+  int NumAdded=0;
+  for(int ns=0; ns<G->NumSurfaces; ns++)
+   {
+     RWGSurface *S=G->Surfaces[ns];
+     for(int np=0; np<S->NumPanels; np++)
+      {
+        RWGPanel *Panel=S->Panels[np];
+        for(int iv=0; iv<3; iv++)
+         {
+           double *V=S->Vertices + 3*Panel->VI[iv];
+           if ( VecDistance(X,V) > SnapTol )
+            continue;
 
-  for(int nppe=0; nppe<Port->NumPEdges; nppe++)
-   { 
-     iPPanel = Port->PPanelIndices[nppe];
-     PPanel  = PS->Panels[iPPanel];
-     PiQ     = Port->PPaneliQs[nppe]; 
-     V1P     = PS->Vertices + 3*PPanel->VI[ (PiQ+1)%3 ];
-     V2P     = PS->Vertices + 3*PPanel->VI[ (PiQ+2)%3 ];
-     VMidP[0]  = 0.5*(V1P[0] + V2P[0]);
-     VMidP[1]  = 0.5*(V1P[1] + V2P[1]);
-     VMidP[2]  = 0.5*(V1P[2] + V2P[2]);
+           // the port-terminal subdomain function on this panel is the
+           // RWG-type function with apex at vertex iv; its reference
+           // length is the length of the opposite edge in the panel
+           double *V1=S->Vertices + 3*Panel->VI[(iv+1)%3];
+           double *V2=S->Vertices + 3*Panel->VI[(iv+2)%3];
 
-     for(int nmpe=0; nmpe<Port->NumMEdges; nmpe++)
-      { 
-        iMPanel = Port->MPanelIndices[nmpe];
-        MPanel  = MS->Panels[iMPanel];
-        MiQ     = Port->MPaneliQs[nmpe]; 
-        V1M     = MS->Vertices + 3*MPanel->VI[ (MiQ+1)%3 ];
-        V2M     = MS->Vertices + 3*MPanel->VI[ (MiQ+2)%3 ];
-        VMidM[0]  = 0.5*(V1M[0] + V2M[0]);
-        VMidM[1]  = 0.5*(V1M[1] + V2M[1]);
-        VMidM[2]  = 0.5*(V1M[2] + V2M[2]);
-    
-        if (nppe==0 && nmpe==0)
-         { MinDistance = VecDistance(VMidP, VMidM);
-           memcpy(Port->PRefPoint, VMidP, 3*sizeof(double));
-           memcpy(Port->MRefPoint, VMidM, 3*sizeof(double));
-         }
-        else
-         { ThisDistance = VecDistance(VMidP, VMidM);
-           if (ThisDistance < MinDistance) 
-            { MinDistance = ThisDistance;
-              memcpy(Port->PRefPoint, VMidP, 3*sizeof(double));
-              memcpy(Port->MRefPoint, VMidM, 3*sizeof(double));
-            };
+           RWGPortEdge Entry;
+           Entry.Surface    = S;
+           Entry.PanelIndex = np;
+           Entry.PaneliQ    = iv;
+           Entry.Length     = VecDistance(V1,V2);
+           memcpy(Entry.RefPoint, V, 3*sizeof(double));
+
+           Edges.push_back(Entry);
+           NumAdded++;
          };
       };
+   };
 
-    };
-
-} 
+  return NumAdded;
+}
 
 /***************************************************************/
-/* port file syntax example                                    */
+/* choose the terminal reference points as the (midpoints of)   */
+/* the pair of port edges that are closest to each other; this  */
+/* is a heuristic meant to identify the two sides of the 'gap'  */
+/* at which the port voltage is to be measured.                 */
+/***************************************************************/
+static void AutoSelectRefPoints(RWGPort *Port)
+{
+  const std::vector<RWGPortEdge> &PEs=Port->P.Edges;
+  const std::vector<RWGPortEdge> &MEs=Port->M.Edges;
+
+  if ( !PEs.empty() )
+   memcpy(Port->P.RefPoint, PEs[0].RefPoint, 3*sizeof(double));
+  if ( !MEs.empty() )
+   memcpy(Port->M.RefPoint, MEs[0].RefPoint, 3*sizeof(double));
+
+  if ( PEs.empty() || MEs.empty() )
+   { /* an unspecified negative terminal sits 'at infinity'; give its
+        reference point a well-defined value (unused downstream) */
+     if ( MEs.empty() )
+      memcpy(Port->M.RefPoint, Port->P.RefPoint, 3*sizeof(double));
+     return;
+   };
+
+  double MinDistance=VecDistance(PEs[0].RefPoint, MEs[0].RefPoint);
+  for(size_t nppe=0; nppe<PEs.size(); nppe++)
+   for(size_t nmpe=0; nmpe<MEs.size(); nmpe++)
+    {
+      double ThisDistance=VecDistance(PEs[nppe].RefPoint, MEs[nmpe].RefPoint);
+      if ( ThisDistance < MinDistance )
+       { MinDistance=ThisDistance;
+         memcpy(Port->P.RefPoint, PEs[nppe].RefPoint, 3*sizeof(double));
+         memcpy(Port->M.RefPoint, MEs[nmpe].RefPoint, 3*sizeof(double));
+       };
+    };
+}
+
+/***************************************************************/
+/* state of the port clause currently being parsed             */
+/***************************************************************/
+struct PortUnderConstruction
+{
+  std::vector<RWGPortEdge> PEdges;
+  std::vector<RWGPortEdge> MEdges;
+  double PRefPoint[3]={0.0, 0.0, 0.0};
+  double MRefPoint[3]={0.0, 0.0, 0.0};
+  bool PRefPointSpecified=false;
+  bool MRefPointSpecified=false;
+};
+
+/***************************************************************/
+/* assemble the finished port from the state of the clause     */
+/* currently being parsed                                      */
+/***************************************************************/
+static RWGPort FinishPort(PortUnderConstruction &PC,
+                          const char *PortFileName, int LineNum)
+{
+  if ( PC.PEdges.empty() )
+   ErrExit("%s:%i: no edges specified or detected for positive port",
+           PortFileName,LineNum);
+
+  RWGPort Port;
+  Port.P.Edges=std::move(PC.PEdges);
+  Port.M.Edges=std::move(PC.MEdges);
+
+  for(const RWGPortEdge &Edge : Port.P.Edges) Port.P.Perimeter+=Edge.Length;
+  for(const RWGPortEdge &Edge : Port.M.Edges) Port.M.Perimeter+=Edge.Length;
+
+  AutoSelectRefPoints(&Port);
+
+  if ( PC.PRefPointSpecified )
+   memcpy(Port.P.RefPoint, PC.PRefPoint, 3*sizeof(double));
+  if ( PC.MRefPointSpecified )
+   memcpy(Port.M.RefPoint, PC.MRefPoint, 3*sizeof(double));
+
+  return Port;
+}
+
+/***************************************************************/
+/* port file syntax                                            */
+/*                                                             */
+/* (new, documented syntax) 1 or more PORT...ENDPORT clauses,  */
+/* each defining the port terminals through vertex lists:      */
 /*  PORT                                                       */
-/*   POBJECT   FirstObjectLabel                                */
-/*   MOBJECT   SecondObjectLabel                               */
-/*   PSURFACE  FirstSurfaceLabel                               */
-/*   MSURFACE  SecondSurfaceLabel                              */
-/*   PEDGES pe1 pe2 ... peN                                    */
+/*   POSITIVE x1 y1 z1 [x2 y2 z2 ...]                          */
+/*   NEGATIVE x1 y1 z1 [x2 y2 z2 ...]                          */
+/*  ENDPORT                                                    */
+/* A single vertex defines a point terminal (all mesh panels   */
+/* with a vertex at the given point); two vertices define a    */
+/* line-segment terminal; 3 or more vertices define a polygon  */
+/* terminal (all exterior mesh edges with both endpoints in    */
+/* the polygon). POSITIVE/NEGATIVE may be repeated within a    */
+/* clause, in which case the individual selections are         */
+/* unioned, and the panels/edges selected may lie on any       */
+/* surface of the geometry. A clause with no NEGATIVE keyword  */
+/* describes a port whose negative terminal lies at spatial    */
+/* infinity.                                                   */
+/*                                                             */
+/* (legacy syntax, still accepted)                             */
+/*  PORT                                                       */
+/*   POBJECT   ObjectLabel      (default: first object)        */
+/*   PSURFACE  SurfaceLabel                                    */
+/*   MOBJECT   ObjectLabel                                     */
+/*   MSURFACE  SurfaceLabel                                    */
+/*   PEDGES pe1 pe2 ... peN     (exterior-edge indices)        */
 /*   MEDGES me1 me2 ... meN                                    */
-/*   PPOLYGON A1 A2 A3 B1 B2 B3 ... Z1 Z2 Z3                   */
-/*   MPOLYGON A1 A2 A3 B1 B2 B3 ... Z1 Z2 Z3                   */
+/*   PPOLYGON A1 A2 A3 B1 B2 B3 ... (>=2 vertices, on the      */
+/*                                   previously selected       */
+/*                                   P-side surface)           */
+/*   MPOLYGON A1 A2 A3 B1 B2 B3 ...                            */
+/*   PLINE FROM x1 y1 z1 TO x2 y2 z2                           */
+/*   MLINE FROM x1 y1 z1 TO x2 y2 z2                           */
 /*   PREFPOINT x1 x2 x3 <optional>                             */
 /*   MREFPOINT x1 x2 x3 <optional>                             */
 /*  ENDPORT                                                    */
 /***************************************************************/
-RWGPort **ParsePortFile(RWGGeometry *G, 
-                        const char *PortFileName, 
-                        int *pNumPorts)
+std::vector<RWGPort> ParsePortFile(RWGGeometry *G, const char *PortFileName)
 {
   /***************************************************************/
   /* try to open the file ****************************************/
   /***************************************************************/
   FILE *f=fopen(PortFileName,"r");
-  if (f==0)
+  if (f==nullptr)
    ErrExit("could not open file %s",PortFileName);
-  
+
+  /***************************************************************/
+  /* characteristic geometric length scale, used to decide       */
+  /* whether the reference point of a point-defined port         */
+  /* terminal lies on the mesh                                   */
+  /***************************************************************/
+  double GMin[3]={HUGE_VAL,HUGE_VAL,HUGE_VAL};
+  double GMax[3]={-HUGE_VAL,-HUGE_VAL,-HUGE_VAL};
+  for(int ns=0; ns<G->NumSurfaces; ns++)
+   for(int np=0; np<G->Surfaces[ns]->NumPanels; np++)
+    for(int iv=0; iv<3; iv++)
+     { double *V=G->Surfaces[ns]->Vertices + 3*(G->Surfaces[ns]->Panels[np]->VI[iv]);
+       for(int d=0; d<3; d++)
+        { GMin[d]=fmin(GMin[d],V[d]);
+          GMax[d]=fmax(GMax[d],V[d]);
+        };
+     };
+  double GDiag=VecDistance(GMin,GMax);
+  double PointSnapTol=1.0e-6*(GDiag>0.0 ? GDiag : 1.0);
+
   /***************************************************************/
   /* read through the file and parse lines one-at-a-time *********/
   /***************************************************************/
-  RWGPort **PortArray=0;
-  int NumPorts=0;
-  int NumPEdges=0, NumMEdges=0;
-  int PEIndices[MAXEDGES], MEIndices[MAXEDGES];
-  double PRefPoint[3], MRefPoint[3];
-  RWGSurface *PSurface=0, *MSurface=0;
-
-  bool IsPositive;
-
-  int NumNewEdges;
-  int NewEdgeIndices[MAXEDGES];
-
-  int NumPolygonVertices;
-  double PolygonVertices[3*MAXPOLYGONVERTICES];
-
-  RWGSurface *WhichSurface;
+  std::vector<RWGPort> Ports;
+  PortUnderConstruction PC;
+  RWGSurface *PSurface=G->Surfaces[0], *MSurface=G->Surfaces[0];
+  bool InPortSection=false;
 
   char buffer[1000];
-  char *Tokens[MAXEDGES+2];
-  int nt, NumTokens;
   int LineNum=0;
-  int InPortSection=0;
-  int PRefPointSpecified=0;
-  int MRefPointSpecified=0;
-  while( fgets(buffer, 1000, f) )
-   { 
-     /*--------------------------------------------------------------*/
-     /*- skip blank lines and tokens --------------------------------*/
-     /*--------------------------------------------------------------*/
+  while( fgets(buffer, sizeof(buffer), f) )
+   {
      LineNum++;
-     NumTokens=Tokenize(buffer, Tokens, MAXEDGES+2); 
-     if ( NumTokens==0 || Tokens[0][0]=='#')
+     if ( strlen(buffer)==sizeof(buffer)-1 && buffer[sizeof(buffer)-2]!='\n' )
+      ErrExit("%s:%i: line too long",PortFileName,LineNum);
+
+     sVec Tokens=Tokenize(buffer);
+     size_t NumTokens=Tokens.size();
+     if ( NumTokens==0 || Tokens[0][0]=='#' )
       continue;
 
      /*--------------------------------------------------------------*/
      /*- parse lines separately depending on whether or not we are  -*/
      /*- in a 'PORT...ENDPORT' section                              -*/
      /*--------------------------------------------------------------*/
-     if ( !InPortSection ) 
-      { if ( !StrCaseCmp(Tokens[0],"PORT") )
-         { InPortSection=1;
-           NumPEdges=NumMEdges=0;
-           PRefPointSpecified=MRefPointSpecified=0;
-           PSurface=MSurface=G->Surfaces[0];
+     if ( !InPortSection )
+      {
+        if ( StrCaseCmp(Tokens[0],"PORT") )
+         ErrExit("%s:%i: syntax error",PortFileName,LineNum);
+        InPortSection=true;
+        PC={};
+        PSurface=MSurface=G->Surfaces[0];
+      }
+     else if ( !StrCaseCmp(Tokens[0],"ENDPORT") )
+      {
+        Ports.push_back(FinishPort(PC, PortFileName, LineNum));
+        if ( Ports.back().M.IsEmpty() )
+         Warn("Port %zu: negative terminal not specified; placed at spatial infinity",
+              Ports.size());
+        InPortSection=false;
+      }
+     else if ( !StrCaseCmp(Tokens[0],"PORT") )
+      {
+        ErrExit("%s:%i: syntax error (missing ENDPORT?)",PortFileName,LineNum);
+      }
+     else if (   !StrCaseCmp(Tokens[0],"POSITIVE") || !StrCaseCmp(Tokens[0],"NEGATIVE")
+              || !StrCaseCmp(Tokens[0],"PPOLYGON") || !StrCaseCmp(Tokens[0],"MPOLYGON")
+             )
+      {
+        /*--------------------------------------------------------------*/
+        /*- POSITIVE/NEGATIVE/PPOLYGON/MPOLYGON specify a list of       */
+        /*- polygon vertices; the exterior mesh edges (or, for a       */
+        /*- single vertex, the mesh panels) selected by the polygon    */
+        /*- are added to the positive/negative terminal.               */
+        /*--------------------------------------------------------------*/
+        bool IsPositive = !StrCaseCmp(Tokens[0],"POSITIVE") || !StrCaseCmp(Tokens[0],"PPOLYGON");
+        bool NewStyle   = !StrCaseCmp(Tokens[0],"POSITIVE") || !StrCaseCmp(Tokens[0],"NEGATIVE");
+
+        if ( NumTokens<4 || ((NumTokens-1)%3)!=0 )
+         ErrExit("%s:%i: arguments to %s must be a list of 3N vertex coordinates",
+                 PortFileName,LineNum,Tokens[0]);
+
+        std::vector<double> VertexCoordinates(NumTokens-1);
+        for(size_t nt=1; nt<NumTokens; nt++)
+         if ( 1!=sscanf(Tokens[nt],"%le",&(VertexCoordinates[nt-1])) )
+          ErrExit("%s:%i: invalid vertex coordinate %s",PortFileName,LineNum,Tokens[nt]);
+        int NumVertices=static_cast<int>((NumTokens-1)/3);
+
+        if ( !NewStyle && NumVertices<2 )
+         ErrExit("%s:%i: %s requires at least 2 vertices",PortFileName,LineNum,Tokens[0]);
+
+        std::vector<RWGPortEdge> &Edges = IsPositive ? PC.PEdges : PC.MEdges;
+
+        int NumAdded=0;
+        if ( NumVertices==1 )
+         {
+           /*--------------------------------------------------------------*/
+           /*- point-defined terminal: select all mesh panels with a      -*/
+           /*- vertex at the given point                                  -*/
+           /*--------------------------------------------------------------*/
+           NumAdded=CollectPanelsAtPoint(G, &(VertexCoordinates[0]), PointSnapTol, Edges);
+           if (NumAdded==0)
+            ErrExit("%s:%i: no mesh vertex found at or near (%g,%g,%g)",
+                    PortFileName,LineNum,VertexCoordinates[0],
+                    VertexCoordinates[1],VertexCoordinates[2]);
          }
         else
-         ErrExit("%s:%i: syntax error",PortFileName,LineNum);
+         {
+           /*--------------------------------------------------------------*/
+           /*- exterior-edge terminal: select all exterior mesh edges     -*/
+           /*- with both endpoints in the polygon. The new-style          */
+           /*- keywords search all surfaces in the geometry; the          */
+           /*- legacy keywords search the previously selected surface.    */
+           /*--------------------------------------------------------------*/
+           if ( NewStyle )
+            for(int ns=0; ns<G->NumSurfaces; ns++)
+             NumAdded+=CollectEdgesInPolygon(G->Surfaces[ns], &(VertexCoordinates[0]),
+                                             NumVertices, Edges);
+           else
+            NumAdded=CollectEdgesInPolygon(IsPositive ? PSurface : MSurface,
+                                           &(VertexCoordinates[0]), NumVertices, Edges);
+           Log("Port %zu, %s terminal: %s matched %i exterior edges",
+               Ports.size()+1, IsPositive ? "positive" : "negative", Tokens[0], NumAdded);
+           if ( NumAdded==0 )
+            Warn("%s:%i: %s specification matched no exterior mesh edges",
+                 PortFileName,LineNum,Tokens[0]);
+         };
       }
-     else // !InPortSection
+     else if ( !StrCaseCmp(Tokens[0],"PLINE") || !StrCaseCmp(Tokens[0],"MLINE") )
       {
-        if ( !StrCaseCmp(Tokens[0],"ENDPORT") )
-         { 
-           if (NumPEdges==0)
-            ErrExit("%s:%i: no edges specified or detected for positive port",PortFileName,LineNum);
+        /*--------------------------------------------------------------*/
+        /*- PLINE/MLINE FROM x1 y1 z1 TO x2 y2 z2 selects the exterior  */
+        /*- mesh edges lying on the straight line segment (legacy      */
+        /*- scuff-microstrip syntax, equivalent to a 2-vertex           */
+        /*- PPOLYGON/MPOLYGON).                                        */
+        /*--------------------------------------------------------------*/
+        bool IsPositive = !StrCaseCmp(Tokens[0],"PLINE");
 
-           if (NumMEdges==0)
-            ErrExit("%s:%i: no edges specified or detected for negative port",PortFileName,LineNum);
+        if ( NumTokens!=8 || StrCaseCmp(Tokens[1],"FROM") || StrCaseCmp(Tokens[5],"TO") )
+         ErrExit("%s:%i: syntax error (%s FROM x1 y1 z1 TO x2 y2 z2)",
+                 PortFileName,LineNum,Tokens[0]);
 
-           
-           PortArray = (RWGPort **)realloc( PortArray, (NumPorts+1)*sizeof(PortArray[0]) );
-           PortArray[NumPorts] = CreatePort(PSurface, NumPEdges, PEIndices,
-                                            MSurface, NumMEdges, MEIndices);
+        double V[6];
+        for(int nt=0; nt<6; nt++)
+         if ( 1!=sscanf(Tokens[2+nt],"%le",V+nt) )
+          ErrExit("%s:%i: invalid vertex coordinate %s",PortFileName,LineNum,Tokens[2+nt]);
 
-           AutoSelectRefPoints(PortArray[NumPorts]);
-
-
-           if (PRefPointSpecified) 
-            memcpy(PortArray[NumPorts]->PRefPoint, PRefPoint, 3*sizeof(double));
-           if (MRefPointSpecified)
-            memcpy(PortArray[NumPorts]->MRefPoint, MRefPoint, 3*sizeof(double));
-
-           NumPorts++;
-           InPortSection=0;
-         }
-        else if (    !StrCaseCmp(Tokens[0],"POBJECT") || !StrCaseCmp(Tokens[0],"PSURFACE") 
-                  || !StrCaseCmp(Tokens[0],"MOBJECT") || !StrCaseCmp(Tokens[0],"MSURFACE") 
-                )
-         {
-           /*--------------------------------------------------------------*/
-           /*- POBJECT/PSURFACE or MOBJECT/MSURFACE specifies the label of */
-           /*- the RWGSurface on which the port edges lie                  */
-           /*--------------------------------------------------------------*/
-           if( NumTokens!=2 )
-            ErrExit("%s:%i: syntax error",PortFileName,LineNum);
-
-           WhichSurface=G->GetSurfaceByLabel(Tokens[1]);
-           if( !WhichSurface )
-            ErrExit("%s:%i: could not find object/surface %s in geometry %s",PortFileName,LineNum,Tokens[1],G->GeoFileName);
-
-           IsPositive = (Tokens[0][0]=='P') || (Tokens[0][0]=='p');
-           if (IsPositive)
-            PSurface=WhichSurface;
-           else
-            MSurface=WhichSurface;
-         }
-        else if ( !StrCaseCmp(Tokens[0],"PEDGES") || !StrCaseCmp(Tokens[0],"MEDGES") )
-         { 
-           /*--------------------------------------------------------------*/
-           /*- PEDGES / MEDGES specifies a list of exterior edge indices   */
-           /*- for the positive / negative port                            */
-           /*--------------------------------------------------------------*/
-           NumNewEdges = NumTokens-1;
-           if ( NumNewEdges > MAXEDGES )
-            ErrExit("%s:%i: too many edges",PortFileName,LineNum);
-
-           for(nt=1; nt<NumTokens; nt++)
-            if (1!=sscanf(Tokens[nt],"%i",NewEdgeIndices+(nt-1)) )
-             ErrExit("%s:%i: syntax error %s",PortFileName,LineNum,Tokens[nt]);
-
-           IsPositive = (Tokens[0][0]=='P') || (Tokens[0][0]=='p');
-           if (IsPositive)
-            { if ( (NumPEdges+NumNewEdges) > MAXEDGES )
-               ErrExit("%s:%i: too many edges",PortFileName,LineNum);
-              memcpy( &(PEIndices[NumPEdges]), NewEdgeIndices, NumNewEdges*sizeof(int));
-              NumPEdges+=NumNewEdges;
-            }
-           else
-            { if ( (NumMEdges+NumNewEdges) > MAXEDGES )
-               ErrExit("%s:%i: too many edges",PortFileName,LineNum);
-              memcpy( &(MEIndices[NumMEdges]), NewEdgeIndices, NumNewEdges*sizeof(int));
-              NumMEdges+=NumNewEdges;
-            };
-         }
-        else if ( !StrCaseCmp(Tokens[0],"PPOLYGON") || !StrCaseCmp(Tokens[0],"MPOLYGON") )
-         { 
-           /*--------------------------------------------------------------*/
-           /*- PPOLYGON/MPOLYGON specifies a list of polygon vertices;     */
-           /*- exterior RWG edges that lie within the specified polygon    */
-           /*- are added to the positive/negative port                     */
-           /*--------------------------------------------------------------*/
-           if ( ((NumTokens-1) % 3) != 0 )
-            ErrExit("%s:%i: number of arguments to %s must be a multiple of 3",PortFileName,LineNum,Tokens[0]);
-           NumPolygonVertices = (NumTokens-1)/3;
-           if ( NumPolygonVertices < 2 )
-            ErrExit("%s:%i: %s requires at least 2 vertices",PortFileName,LineNum,Tokens[0]);
-           if ( NumPolygonVertices > MAXPOLYGONVERTICES )
-            ErrExit("%s:%i: too many vertices for %s",PortFileName,LineNum,Tokens[0]);
-
-           for(nt=1; nt<NumTokens; nt++)
-            sscanf(Tokens[nt],"%le",PolygonVertices+(nt-1));
-
-           IsPositive = (Tokens[0][0]=='P') || (Tokens[0][0]=='p');
-           NumNewEdges=FindEdgesInPolygon(IsPositive ? PSurface : MSurface,
-                                          PolygonVertices, NumPolygonVertices, 
-                                          NewEdgeIndices);
-           if (NumNewEdges==-1)
-            ErrExit("%s:%i: too many edges",PortFileName,LineNum);
-
-           if (IsPositive)
-            { if ( (NumPEdges + NumNewEdges) > MAXEDGES )
-               ErrExit("%s:%i: too many edges",PortFileName,LineNum);
-              memcpy( &(PEIndices[NumPEdges]), NewEdgeIndices, NumNewEdges*sizeof(int));
-              NumPEdges += NumNewEdges;
-            }
-           else 
-            { if ( (NumMEdges + NumNewEdges) > MAXEDGES )
-               ErrExit("%s:%i: too many edges",PortFileName,LineNum);
-              memcpy( &(MEIndices[NumMEdges]), NewEdgeIndices, NumNewEdges*sizeof(int));
-              NumMEdges += NumNewEdges;
-            };
-
-           Log("Port %i, %s edge: found %i edges in polygon: ", 
-                NumPorts+1, IsPositive ? "positive" : "negative", NumNewEdges);
-           for(int nne=0; nne<NumNewEdges; nne++)
-            LogC("%i ",NewEdgeIndices[nne]);
-         }
-        else if ( !StrCaseCmp(Tokens[0],"PREFPOINT") || !StrCaseCmp(Tokens[0],"MREFPOINT") )
-         {
-           /*--------------------------------------------------------------*/
-           /*- PREFPOINT/MREFPOINT specifies the cartesian coordinates of  */
-           /*- the positive/negative port reference point                  */
-           /*--------------------------------------------------------------*/
-           IsPositive = (Tokens[0][0]=='P') || (Tokens[0][0]=='p');
-           double *Target;
-           if (IsPositive)
-            { PRefPointSpecified=1;
-              Target = PRefPoint;
-            }
-           else
-            { MRefPointSpecified=1;
-              Target = MRefPoint;
-            };
-           if(    NumTokens!=4
-               || 1!=sscanf(Tokens[1],"%le",Target+0)
-               || 1!=sscanf(Tokens[2],"%le",Target+1)
-               || 1!=sscanf(Tokens[3],"%le",Target+2)
+        int NumAdded=CollectEdgesInPolygon(IsPositive ? PSurface : MSurface, V, 2,
+                                           IsPositive ? PC.PEdges : PC.MEdges);
+        Log("Port %zu, %s terminal: %s matched %i exterior edges",
+            Ports.size()+1, IsPositive ? "positive" : "negative", Tokens[0], NumAdded);
+        if ( NumAdded==0 )
+         Warn("%s:%i: %s specification matched no exterior mesh edges",
+              PortFileName,LineNum,Tokens[0]);
+      }
+     else if (   !StrCaseCmp(Tokens[0],"POBJECT") || !StrCaseCmp(Tokens[0],"PSURFACE")
+              || !StrCaseCmp(Tokens[0],"MOBJECT") || !StrCaseCmp(Tokens[0],"MSURFACE")
              )
-            ErrExit("%s:%i: syntax error",PortFileName,LineNum);
-         }
-       else
-        ErrExit("%s:%i: unknown keyword %s",PortFileName,LineNum,Tokens[0]);
+      {
+        /*--------------------------------------------------------------*/
+        /*- POBJECT/PSURFACE or MOBJECT/MSURFACE selects the            */
+        /*- RWGSurface on which subsequent legacy P-/M-side keywords    */
+        /*- operate                                                     */
+        /*--------------------------------------------------------------*/
+        if ( NumTokens!=2 )
+         ErrExit("%s:%i: syntax error",PortFileName,LineNum);
 
-      }; // if (InPortSection ...
+        RWGSurface *WhichSurface=G->GetSurfaceByLabel(Tokens[1]);
+        if ( !WhichSurface )
+         ErrExit("%s:%i: could not find object/surface %s in geometry %s",
+                 PortFileName,LineNum,Tokens[1],G->GeoFileName);
 
-   };
+        if ( toupper(Tokens[0][0])=='P' )
+         PSurface=WhichSurface;
+        else
+         MSurface=WhichSurface;
+      }
+     else if ( !StrCaseCmp(Tokens[0],"PEDGES") || !StrCaseCmp(Tokens[0],"MEDGES") )
+      {
+        /*--------------------------------------------------------------*/
+        /*- PEDGES/MEDGES specifies a list of exterior edge indices     */
+        /*- for the positive/negative terminal                         -*/
+        /*--------------------------------------------------------------*/
+        bool IsPositive = !StrCaseCmp(Tokens[0],"PEDGES");
+        if ( NumTokens<2 )
+         ErrExit("%s:%i: syntax error",PortFileName,LineNum);
+
+        RWGSurface *S = IsPositive ? PSurface : MSurface;
+        std::vector<RWGPortEdge> &Edges = IsPositive ? PC.PEdges : PC.MEdges;
+
+        for(size_t nt=1; nt<NumTokens; nt++)
+         {
+           int EI;
+           if ( 1!=sscanf(Tokens[nt],"%i",&EI) )
+            ErrExit("%s:%i: syntax error %s",PortFileName,LineNum,Tokens[nt]);
+           if ( EI<0 || EI>=S->NumExteriorEdges )
+            ErrExit("object %s(%s): invalid exterior edge index %i",
+                    S->Label,S->MeshFileName,EI);
+           Edges.push_back(MakeEdgePortEntry(S,EI));
+         };
+      }
+     else if ( !StrCaseCmp(Tokens[0],"PREFPOINT") || !StrCaseCmp(Tokens[0],"MREFPOINT") )
+      {
+        /*--------------------------------------------------------------*/
+        /*- PREFPOINT/MREFPOINT specifies the cartesian coordinates of  */
+        /*- the positive/negative terminal reference point             -*/
+        /*--------------------------------------------------------------*/
+        bool IsPositive = !StrCaseCmp(Tokens[0],"PREFPOINT");
+
+        double *Target = IsPositive ? PC.PRefPoint : PC.MRefPoint;
+        if (    NumTokens!=4
+             || 1!=sscanf(Tokens[1],"%le",Target+0)
+             || 1!=sscanf(Tokens[2],"%le",Target+1)
+             || 1!=sscanf(Tokens[3],"%le",Target+2)
+           )
+         ErrExit("%s:%i: syntax error",PortFileName,LineNum);
+
+        if (IsPositive)
+         PC.PRefPointSpecified=true;
+        else
+         PC.MRefPointSpecified=true;
+      }
+     else
+      ErrExit("%s:%i: unknown keyword %s",PortFileName,LineNum,Tokens[0]);
+
+   }; // while( fgets(buffer, 1000, f) )
   fclose(f);
 
-  /***************************************************************/
-  /***************************************************************/
-  /***************************************************************/
-  *pNumPorts=NumPorts;
-  return PortArray;
+  if ( InPortSection )
+   ErrExit("%s: unterminated PORT clause (missing ENDPORT?)",PortFileName);
+  if ( Ports.empty() )
+   ErrExit("%s: no ports defined",PortFileName);
 
+  return Ports;
 }
 
 /***************************************************************/
 /***************************************************************/
 /***************************************************************/
 void AddPortContributionsToRHS(RWGGeometry *G,
-                               RWGPort **Ports, int NumPorts, cdouble *PortCurrents,
+                               const std::vector<RWGPort> &Ports,
+                               const std::vector<cdouble> &PortCurrents,
                                cdouble Omega, HVector *KN)
 {
-  int ns, ne, npe, BFIndex, nPort;
-  RWGPort *Port;
-  RWGEdge *E;
   cdouble IK=II*Omega;
- 
-  RWGSurface *SourceSurface;
-  int SourcePanelIndex;
-  int SourcePaneliQ;
-  double SourceLength;
-  cdouble PortCurrent, Weight;
-
-  RWGSurface *DestSurface;
-  int DestPPanelIndex, DestMPanelIndex;
-  int DestPPaneliQ, DestMPaneliQ;
-  double DestLength;
-
-  cdouble EFieldIntegral;
 
   GetPPIArgStruct GPPIArgsBuffer, *GPPIArgs=&GPPIArgsBuffer;
   InitGetPPIArgs(GPPIArgs);
   GPPIArgs->k=Omega; // this assumes the exterior medium is vacuum
 
   /***************************************************************/
-  /* insert a check to make sure all objects are PEC             */
-  /***************************************************************/
-
-  /***************************************************************/
   /* fill in (actually augment) entries of the RHS vector one-by-*/
   /* one                                                         */
   /***************************************************************/
-  int NumThreads=GetNumThreads();
-//#ifdef USE_OPENMP
-//#pragma omp parallel for schedule(dynamic,1), num_threads(NumThreads)
-//#endif
-  for(BFIndex=0, ns=0; ns<G->NumSurfaces; ns++)
-   { 
-     DestSurface=G->Surfaces[ns];
-     for(ne=0; ne<DestSurface->NumEdges; ne++, BFIndex++)
-      { 
-        E=DestSurface->Edges[ne];
+  int BFIndex=0;
+  for(int ns=0; ns<G->NumSurfaces; ns++)
+   {
+     RWGSurface *DestSurface=G->Surfaces[ns];
+     for(int ne=0; ne<DestSurface->NumEdges; ne++, BFIndex++)
+      {
+        RWGEdge *E=DestSurface->Edges[ne];
 
-        DestPPanelIndex  = E->iPPanel;
-        DestPPaneliQ     = E->PIndex;
+        int DestPPanelIndex  = E->iPPanel;
+        int DestPPaneliQ     = E->PIndex;
 
-        DestMPanelIndex  = E->iMPanel;
-        DestMPaneliQ     = E->MIndex;
+        int DestMPanelIndex  = E->iMPanel;
+        int DestMPaneliQ     = E->MIndex;
 
-        DestLength       = E->Length;
+        double DestLength       = E->Length;
 
         /***************************************************************/
         /* get contribution of all ports to this element of the vector.*/
@@ -614,71 +657,63 @@ void AddPortContributionsToRHS(RWGGeometry *G,
         /* ports. the corresponding contribution to the RHS vector is  */
         /* then simply -EFieldIntegral.                                */
         /***************************************************************/
-        for(EFieldIntegral=0.0, nPort=0; nPort<NumPorts; nPort++)
-         { 
-           PortCurrent=PortCurrents[nPort];
-           if (PortCurrent==0.0) continue;
+        cdouble EFieldIntegral=0.0;
+        for(size_t nPort=0; nPort<Ports.size(); nPort++)
+         {
+           if (PortCurrents[nPort]==0.0) continue;
 
-           Port=Ports[nPort];
+           const RWGPort *Port=&Ports[nPort];
 
            /***************************************************************/
            /* get contributions of panels on the positive side of the port*/
            /***************************************************************/
-           SourceSurface=Port->PSurface;
-           Weight=PortCurrent/(Port->PPerimeter);
-           for(npe=0; npe<Port->NumPEdges; npe++) // npe = 'num port edge'
-            { 
-              SourcePanelIndex  = Port->PPanelIndices[npe];
-              SourcePaneliQ     = Port->PPaneliQs[npe];
-              SourceLength      = Port->PLengths[npe];
+           if ( !Port->P.IsEmpty() )
+            {
+              cdouble Weight=PortCurrents[nPort]/(Port->P.Perimeter);
+              for(const RWGPortEdge &SourceEdge : Port->P.Edges)
+               {
+                 GPPIArgs->Sa  = SourceEdge.Surface;
+                 GPPIArgs->npa = SourceEdge.PanelIndex;
+                 GPPIArgs->iQa = SourceEdge.PaneliQ;
 
-              GPPIArgs->Sa  = SourceSurface;
-              GPPIArgs->npa = SourcePanelIndex;
-              GPPIArgs->iQa = SourcePaneliQ;
+                 GPPIArgs->Sb  = DestSurface;
+                 GPPIArgs->npb = DestPPanelIndex;
+                 GPPIArgs->iQb = DestPPaneliQ;
+                 GetPanelPanelInteractions(GPPIArgs);
+                 EFieldIntegral -= Weight*SourceEdge.Length*DestLength*IK*GPPIArgs->H[0];
 
-              GPPIArgs->Sb  = DestSurface;
-              GPPIArgs->npb = DestPPanelIndex;
-              GPPIArgs->iQb = DestPPaneliQ;
-              GetPanelPanelInteractions(GPPIArgs);
-              EFieldIntegral -= Weight*SourceLength*DestLength*IK*GPPIArgs->H[0];
-
-              GPPIArgs->Sb  = DestSurface;
-              GPPIArgs->npb = DestMPanelIndex;
-              GPPIArgs->iQb = DestMPaneliQ;
-              GetPanelPanelInteractions(GPPIArgs);
-              EFieldIntegral += Weight*SourceLength*DestLength*IK*GPPIArgs->H[0];
-
-            }; // for ne=0; ne<Port->NumPEdges; ne++)
+                 GPPIArgs->npb = DestMPanelIndex;
+                 GPPIArgs->iQb = DestMPaneliQ;
+                 GetPanelPanelInteractions(GPPIArgs);
+                 EFieldIntegral += Weight*SourceEdge.Length*DestLength*IK*GPPIArgs->H[0];
+               };
+            };
 
            /***************************************************************/
            /* get contributions of panels on the negative side of the port*/
            /***************************************************************/
-           SourceSurface=Port->MSurface;
-           Weight=PortCurrent/(Port->MPerimeter);
-           for(npe=0; npe<Port->NumMEdges; npe++)
+           if ( !Port->M.IsEmpty() )
             {
-              SourcePanelIndex  = Port->MPanelIndices[npe];
-              SourcePaneliQ     = Port->MPaneliQs[npe];
-              SourceLength      = Port->MLengths[npe];
+              cdouble Weight=PortCurrents[nPort]/(Port->M.Perimeter);
+              for(const RWGPortEdge &SourceEdge : Port->M.Edges)
+               {
+                 GPPIArgs->Sa  = SourceEdge.Surface;
+                 GPPIArgs->npa = SourceEdge.PanelIndex;
+                 GPPIArgs->iQa = SourceEdge.PaneliQ;
 
-              GPPIArgs->Sa  = SourceSurface;
-              GPPIArgs->npa = SourcePanelIndex;
-              GPPIArgs->iQa = SourcePaneliQ;
+                 GPPIArgs->Sb  = DestSurface;
+                 GPPIArgs->npb = DestPPanelIndex;
+                 GPPIArgs->iQb = DestPPaneliQ;
+                 GetPanelPanelInteractions(GPPIArgs);
+                 EFieldIntegral += Weight*SourceEdge.Length*DestLength*IK*GPPIArgs->H[0];
 
-              GPPIArgs->Sb  = DestSurface;
-              GPPIArgs->npb = DestPPanelIndex;
-              GPPIArgs->iQb = DestPPaneliQ;
-              GetPanelPanelInteractions(GPPIArgs);
-              EFieldIntegral += Weight*SourceLength*DestLength*IK*GPPIArgs->H[0];
-
-              GPPIArgs->Sb  = DestSurface;
-              GPPIArgs->npb = DestMPanelIndex;
-              GPPIArgs->iQb = DestMPaneliQ;
-              GetPanelPanelInteractions(GPPIArgs);
-              EFieldIntegral -= Weight*SourceLength*DestLength*IK*GPPIArgs->H[0];
-
-            }; // for ne=0; ne<Port->NumMEdges; ne++)
-         }; // for(nPort=0; nPort<NumPorts; nPort++)
+                 GPPIArgs->npb = DestMPanelIndex;
+                 GPPIArgs->iQb = DestMPaneliQ;
+                 GetPanelPanelInteractions(GPPIArgs);
+                 EFieldIntegral -= Weight*SourceEdge.Length*DestLength*IK*GPPIArgs->H[0];
+               };
+            };
+         }; // for(size_t nPort=0; nPort<Ports.size(); nPort++)
 
         KN->AddEntry(BFIndex, -1.0*EFieldIntegral );
 
@@ -690,17 +725,18 @@ void AddPortContributionsToRHS(RWGGeometry *G,
 /***************************************************************/
 /* contribution of port currents to panel source densities     */
 /***************************************************************/
-void AddPortContributionsToPSD(RWGGeometry *G, 
-                               RWGPort **Ports, int NumPorts, cdouble *PortCurrents,
+void AddPortContributionsToPSD(RWGGeometry *G,
+                               const std::vector<RWGPort> &Ports,
+                               const std::vector<cdouble> &PortCurrents,
                                cdouble Omega, HMatrix *PSD)
-{ 
+{
   cdouble IW = II*Omega;
 
   /***************************************************************/
   /***************************************************************/
   /***************************************************************/
-  if (PSD==0 || PSD->NR!=G->TotalPanels || PSD->NC!=13 || PSD->RealComplex!=LHM_COMPLEX)
-   { if (PSD) 
+  if (PSD==nullptr || PSD->NR!=G->TotalPanels || PSD->NC!=13 || PSD->RealComplex!=LHM_COMPLEX)
+   { if (PSD)
       Warn("invalid PSD matrix passed to AddPortContributionsToPSD (skipping)");
      return;
    };
@@ -708,131 +744,68 @@ void AddPortContributionsToPSD(RWGGeometry *G,
   /***************************************************************/
   /***************************************************************/
   /***************************************************************/
-  RWGPort *Port;
-  RWGSurface *S;
-  RWGPanel *Panel;
-  int PanelIndex, PaneliQ, PIOffset;
-  double Length;
-  double *Q, XmQ[3];
-  cdouble Weight, PreFac;
-  for(int nPort=0; nPort<NumPorts; nPort++)
-   { 
+  for(size_t nPort=0; nPort<Ports.size(); nPort++)
+   {
      if (PortCurrents[nPort]==0.0) continue;
-     Port=Ports[nPort];
+     const RWGPort *Port=&Ports[nPort];
 
      /*--------------------------------------------------------------*/
      /*- contributions of positive port edges -----------------------*/
      /*--------------------------------------------------------------*/
-     S=Port->PSurface;
-     PIOffset=G->PanelIndexOffset[S->Index]; 
-     Weight=PortCurrents[nPort]/(Port->PPerimeter);
-     for(int npe=0; npe<Port->NumPEdges; npe++) // npe = 'num port edge'
-      { 
-        PanelIndex = Port->PPanelIndices[npe];
-        PaneliQ    = Port->PPaneliQs[npe];
-        Length     = Port->PLengths[npe];
+     if ( !Port->P.IsEmpty() )
+      {
+        cdouble Weight=PortCurrents[nPort]/(Port->P.Perimeter);
+        for(const RWGPortEdge &Edge : Port->P.Edges)
+         {
+           RWGSurface *S=Edge.Surface;
+           int PIOffset=G->PanelIndexOffset[S->Index];
+           RWGPanel *Panel=S->Panels[Edge.PanelIndex];
+           double *Q=S->Vertices + 3*Edge.PaneliQ;
 
-        Panel      = S->Panels[PanelIndex];
-        Q          = S->Vertices + 3*PaneliQ;
+           // prefactor is *negative* for positive port edges
+           cdouble PreFac = -1.0*Edge.Length * Weight / (2.0*Panel->Area);
+           double XmQ[3];
+           VecSub(Panel->Centroid, Q, XmQ);
 
-        // prefactor is *negative* for positive port edges 
-        PreFac     = -1.0*Length * Weight / (2.0*Panel->Area);
-        VecSub(Panel->Centroid, Q, XmQ);
-
-        PSD->AddEntry( PIOffset + PanelIndex,  4, 2.0*PreFac/ IW);  // rho 
-        PSD->AddEntry( PIOffset + PanelIndex,  5, PreFac*XmQ[0] );  // K_x
-        PSD->AddEntry( PIOffset + PanelIndex,  6, PreFac*XmQ[1] );  // K_y
-        PSD->AddEntry( PIOffset + PanelIndex,  7, PreFac*XmQ[2] );  // K_z
-      }; // for(npe=0; npe<Port->NumPEdges; npe++) // npe = 'num port edge'
+           PSD->AddEntry( PIOffset + Edge.PanelIndex,  4, 2.0*PreFac/ IW);  // rho
+           PSD->AddEntry( PIOffset + Edge.PanelIndex,  5, PreFac*XmQ[0] );  // K_x
+           PSD->AddEntry( PIOffset + Edge.PanelIndex,  6, PreFac*XmQ[1] );  // K_y
+           PSD->AddEntry( PIOffset + Edge.PanelIndex,  7, PreFac*XmQ[2] );  // K_z
+         };
+      };
 
      /*--------------------------------------------------------------*/
      /*- contributions of negative port edges -----------------------*/
      /*--------------------------------------------------------------*/
-     S=Port->MSurface;
-     PIOffset=G->PanelIndexOffset[S->Index]; 
-     Weight=PortCurrents[nPort]/(Port->MPerimeter);
-     for(int npe=0; npe<Port->NumPEdges; npe++) // npe = 'num port edge'
-      { 
-        PanelIndex = Port->MPanelIndices[npe];
-        PaneliQ    = Port->MPaneliQs[npe];
-        Length     = Port->MLengths[npe];
+     if ( !Port->M.IsEmpty() )
+      {
+        cdouble Weight=PortCurrents[nPort]/(Port->M.Perimeter);
+        for(const RWGPortEdge &Edge : Port->M.Edges)
+         {
+           RWGSurface *S=Edge.Surface;
+           int PIOffset=G->PanelIndexOffset[S->Index];
+           RWGPanel *Panel=S->Panels[Edge.PanelIndex];
+           double *Q=S->Vertices + 3*Edge.PaneliQ;
 
-        Panel      = S->Panels[PanelIndex];
-        Q          = S->Vertices + 3*PaneliQ;
+           // prefactor is *positive* for negative port edges
+           cdouble PreFac = +1.0*Edge.Length * Weight / (2.0*Panel->Area);
+           double XmQ[3];
+           VecSub(Panel->Centroid, Q, XmQ);
 
-        // prefactor is *positive* for negative port edges 
-        PreFac     = +1.0*Length * Weight / (2.0*Panel->Area);
-        VecSub(Panel->Centroid, Q, XmQ);
+           PSD->AddEntry( PIOffset + Edge.PanelIndex,  4, 2.0*PreFac/ IW);  // rho
+           PSD->AddEntry( PIOffset + Edge.PanelIndex,  5, PreFac*XmQ[0] );  // K_x
+           PSD->AddEntry( PIOffset + Edge.PanelIndex,  6, PreFac*XmQ[1] );  // K_y
+           PSD->AddEntry( PIOffset + Edge.PanelIndex,  7, PreFac*XmQ[2] );  // K_z
+         };
+      };
 
-        PSD->AddEntry( PIOffset + PanelIndex,  4, 2.0*PreFac/ IW);  // rho 
-        PSD->AddEntry( PIOffset + PanelIndex,  5, PreFac*XmQ[0] );  // K_x
-        PSD->AddEntry( PIOffset + PanelIndex,  6, PreFac*XmQ[1] );  // K_y
-        PSD->AddEntry( PIOffset + PanelIndex,  7, PreFac*XmQ[2] );  // K_z
-      }; // for(npe=0; npe<Port->NumMEdges; npe++) // npe = 'num port edge'
-
-   }; // for(int nPort=0; nPort<NumPorts; nPort++)
+   }; // for(size_t nPort=0; nPort<Ports.size(); nPort++)
 }
 
 /***************************************************************/
 /***************************************************************/
 /***************************************************************/
-void PlotPortsInGNUPLOT(const char *GPFileName, RWGPort **Ports, int NumPorts)
-{
-  FILE *f=fopen(GPFileName,"w");
-
-  RWGSurface *S;
-  RWGPort *Port;
-  int nPort, nPanel, PanelIndex, PaneliQ;
-  double *V1, *V2;
-  for(nPort=0; nPort<NumPorts; nPort++)
-   { 
-     Port=Ports[nPort];
-
-     fprintf(f,"%e %e %e \n", Port->PRefPoint[0], Port->PRefPoint[1], Port->PRefPoint[2]);
-     fprintf(f,"\n\n");
-     fprintf(f,"%e %e %e \n\n\n", Port->MRefPoint[0], Port->MRefPoint[1], Port->MRefPoint[2]);
-     fprintf(f,"\n\n");
-
-     /*--------------------------------------------------------------*/
-     /*--------------------------------------------------------------*/
-     /*--------------------------------------------------------------*/
-     S=Port->PSurface;
-     for(nPanel=0; nPanel<Port->NumPEdges; nPanel++)
-      { 
-        PanelIndex = Port->PPanelIndices[nPanel]; 
-        PaneliQ    = Port->PPaneliQs[nPanel]; 
-        V1 = S->Vertices + 3*S->Panels[PanelIndex]->VI[(PaneliQ+1)%3];
-        V2 = S->Vertices + 3*S->Panels[PanelIndex]->VI[(PaneliQ+2)%3];
-        fprintf(f,"%e %e %e \n",V1[0],V1[1],V1[2]);
-        fprintf(f,"%e %e %e \n",V2[0],V2[1],V2[2]);
-        fprintf(f,"\n\n");
-      };
-
-     /*--------------------------------------------------------------*/
-     /*--------------------------------------------------------------*/
-     /*--------------------------------------------------------------*/
-     S=Port->MSurface;
-     for(nPanel=0; nPanel<Port->NumMEdges; nPanel++)
-      { 
-        PanelIndex = Port->MPanelIndices[nPanel]; 
-        PaneliQ    = Port->MPaneliQs[nPanel]; 
-        V1 = S->Vertices + 3*S->Panels[PanelIndex]->VI[(PaneliQ+1)%3];
-        V2 = S->Vertices + 3*S->Panels[PanelIndex]->VI[(PaneliQ+2)%3];
-        fprintf(f,"%e %e %e \n",V1[0],V1[1],V1[2]);
-        fprintf(f,"%e %e %e \n",V2[0],V2[1],V2[2]);
-        fprintf(f,"\n\n");
-      };
-
-   };
-
-  fclose(f);
-
-}
-
-/***************************************************************/
-/***************************************************************/
-/***************************************************************/
-void PlotPortsInGMSH(RWGPort **Ports, int NumPorts, const char *format, ...)
+void PlotPortsInGMSH(const std::vector<RWGPort> &Ports, const char *format, ...)
 {
   /***************************************************************/
   /* open the file ***********************************************/
@@ -850,41 +823,41 @@ void PlotPortsInGMSH(RWGPort **Ports, int NumPorts, const char *format, ...)
    };
   fprintf(f,"View.LineWidth = 5;\n");
   fprintf(f,"View.LineType  = 1;\n");
-  fprintf(f,"View.CustomMax = %i;\n",+(NumPorts+1));
-  fprintf(f,"View.CustomMin = %i;\n",-(NumPorts+1));
+  fprintf(f,"View.CustomMax = %i;\n",+(static_cast<int>(Ports.size())+1));
+  fprintf(f,"View.CustomMin = %i;\n",-(static_cast<int>(Ports.size())+1));
   fprintf(f,"View.RangeType = 2;\n");
   fprintf(f,"View.ShowScale = 0;\n");
 
   /***************************************************************/
   /* loop over all ports on all surfaces *************************/
   /***************************************************************/
-  for(int nPort=0; nPort<NumPorts; nPort++)
+  for(size_t nPort=0; nPort<Ports.size(); nPort++)
    for(int Polarity=0; Polarity<2; Polarity++)
-    { 
-      fprintf(f,"View \"Port %i %s terminal\" {\n",nPort+1, Polarity ? "positive" : "negative");
+    {
+      /* Polarity==1 designates the positive terminal */
+      const RWGPortTerminal &Terminal = Polarity ? Ports[nPort].P : Ports[nPort].M;
+      if ( Terminal.IsEmpty() ) continue;
 
-      RWGPort *Port     = Ports[nPort];
-      double *RefPoint  = Polarity ? Port->PRefPoint     : Port->MRefPoint;
-      RWGSurface *S     = Polarity ? Port->PSurface      : Port->MSurface;
-      int NumEdges      = Polarity ? Port->NumPEdges     : Port->NumMEdges;
-      int *PanelIndices = Polarity ? Port->PPanelIndices : Port->MPanelIndices;
-      int *PaneliQs     = Polarity ? Port->PPaneliQs     : Port->MPaneliQs;
-      int Value         = (Polarity ? 1 : -1 ) * (nPort+1);
+      int Value = (Polarity ? 1 : -1 ) * (static_cast<int>(nPort)+1);
+
+      fprintf(f,"View \"Port %zu %s terminal\" {\n",nPort+1,
+              Polarity ? "positive" : "negative");
 
       /*--------------------------------------------------------------*/
-      /*- scalar points for ref points                               -*/
+      /*- scalar point for the terminal reference point               -*/
       /*--------------------------------------------------------------*/
-      fprintf(f,"SP(%e,%e,%e) {%i};\n", RefPoint[0],RefPoint[1],RefPoint[2],Value);
+      fprintf(f,"SP(%e,%e,%e) {%i};\n", Terminal.RefPoint[0],
+              Terminal.RefPoint[1],Terminal.RefPoint[2],Value);
 
-      /*--------------------------------------------------------------*/ 
-      /*- scalar lines for port edges                                 */
       /*--------------------------------------------------------------*/
-      for(int nPanel=0; nPanel<NumEdges; nPanel++)
-       { 
-         int PanelIndex = PanelIndices[nPanel];
-         int PaneliQ    = PaneliQs[nPanel]; 
-         double *V1 = S->Vertices + 3*S->Panels[PanelIndex]->VI[(PaneliQ+1)%3];
-         double *V2 = S->Vertices + 3*S->Panels[PanelIndex]->VI[(PaneliQ+2)%3];
+      /*- scalar lines for the terminal's port edges                  -*/
+      /*--------------------------------------------------------------*/
+      for(const RWGPortEdge &Edge : Terminal.Edges)
+       {
+         RWGSurface *S=Edge.Surface;
+         RWGPanel *Panel=S->Panels[Edge.PanelIndex];
+         double *V1 = S->Vertices + 3*Panel->VI[(Edge.PaneliQ+1)%3];
+         double *V2 = S->Vertices + 3*Panel->VI[(Edge.PaneliQ+2)%3];
          fprintf(f,"SL(%e,%e,%e,%e,%e,%e) {%i,%i};\n",
                     V1[0],V1[1],V1[2],V2[0],V2[1],V2[2],Value,Value);
          fprintf(f,"\n\n");
@@ -896,50 +869,4 @@ void PlotPortsInGMSH(RWGPort **Ports, int NumPorts, const char *format, ...)
 
   fclose(f);
 
-}
-
-/***************************************************************/
-/***************************************************************/
-/***************************************************************/
-void DrawGMSHCircle(const char *PPFile, const char *Name, 
-                    double *X0, double Theta, double Phi, double Radius)
-{ 
-  FILE *f=fopen(PPFile,"a");
-  fprintf(f,"View \"%s\" {\n",Name);
-
-  double CT, ST, CP, SP, M[3][3];
-  CT=cos(Theta);
-  ST=sin(Theta);
-  CP=cos(Phi);
-  SP=sin(Phi);
-  M[0][0]=CT*CP;     M[0][1]=CT*SP;    M[0][2]=-ST;
-  M[1][0]=-SP;       M[1][1]=CP;       M[1][2]=0.0;
-  M[2][0]=ST*CP;     M[2][1]=ST*SP;    M[2][2]=CT;
-
-  double Psi, X1P[3], X1[3], X2P[3], X2[3];
-  int Mu, Nu;
-  for(Psi=0; Psi<2.0*M_PI; Psi+=M_PI/50.0)
-   { 
-     X1P[0]=Radius*cos(Psi);
-     X1P[1]=Radius*sin(Psi);
-     X1P[2]=0.0;
-
-     X2P[0]=Radius*cos(Psi+M_PI/50.0);
-     X2P[1]=Radius*sin(Psi+M_PI/50.0);
-     X2P[2]=0.0;
-
-     memcpy(X1,X0,3*sizeof(double));
-     memcpy(X2,X0,3*sizeof(double));
-     for(Mu=0; Mu<3; Mu++)
-      for(Nu=0; Nu<3; Nu++)
-       { X1[Mu]+=M[Nu][Mu]*X1P[Nu];
-         X2[Mu]+=M[Nu][Mu]*X2P[Nu];
-       };
-     fprintf(f,"SL(%e,%e,%e,%e,%e,%e) {%e,%e};\n",
-                X1[0],X1[1],X1[2],X2[0],X2[1],X2[2], 0.0, 0.0);
-    };
-
-  fprintf(f,"};\n");
-  fclose(f);
- 
 }
