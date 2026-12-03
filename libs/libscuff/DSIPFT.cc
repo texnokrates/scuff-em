@@ -67,7 +67,7 @@ inline int GetSRFluxIndex(int NX, int nt, int nx, int nq)
 
 void GetSRFluxTrace(RWGGeometry *G, HMatrix *XMatrix, cdouble Omega,
                     HMatrix *DRMatrix, HMatrix &FMatrix,
-                    HMatrix *RFMatrix, bool RFMatrixDirty)
+                    double *kBloch, HMatrix *RFMatrix, bool RFMatrixDirty)
 {
   /***************************************************************/
   /* FIXME ? *****************************************************/
@@ -112,7 +112,7 @@ void GetSRFluxTrace(RWGGeometry *G, HMatrix *XMatrix, cdouble Omega,
    Log(" Reusing cached RFMatrix");
   else
    { Log(" Computing RF matrix for %i evaluation points...",NX);
-     G->GetRFMatrix(Omega, nullptr, XMatrix, *RFMatrix);
+     G->GetRFMatrix(Omega, kBloch, XMatrix, *RFMatrix, true);
      Log(" ...done with RF matrix for %i evaluation points",NX);
    }
 
@@ -234,10 +234,12 @@ void GetSRFluxTrace(RWGGeometry *G, HMatrix *XMatrix, cdouble Omega,
 /***************************************************************/
 std::unique_ptr<HMatrix> GetSRFluxTrace(RWGGeometry *G, HMatrix *XMatrix,
                                         cdouble Omega, HMatrix *DRMatrix,
+                                        double *kBloch,
                                         HMatrix *RFMatrix, bool RFMatrixDirty)
 {
   auto FMatrix=std::make_unique<HMatrix>(XMatrix->NR, NUMSRFLUX, LHM_REAL);
-  GetSRFluxTrace(G, XMatrix, Omega, DRMatrix, *FMatrix, RFMatrix, RFMatrixDirty);
+  GetSRFluxTrace(G, XMatrix, Omega, DRMatrix, *FMatrix, kBloch,
+                 RFMatrix, RFMatrixDirty);
   return FMatrix;
 }
 
@@ -585,7 +587,7 @@ void GetDSIPFT(RWGGeometry *G, cdouble Omega, double *kBloch,
 /***************************************************************/
 /***************************************************************/
 /***************************************************************/
-void GetDSIPFTTrace(RWGGeometry *G, cdouble Omega, HMatrix *DRMatrix,
+void GetDSIPFTTrace(RWGGeometry *G, cdouble Omega, HMatrix *DRMatrix, double *kBloch,
                     double PFT[NUMPFT],
                     const char *DSIMesh, double DSIRadius, int DSIPoints,
                     bool FarField, const char *PlotFileName,
@@ -612,7 +614,7 @@ void GetDSIPFTTrace(RWGGeometry *G, cdouble Omega, HMatrix *DRMatrix,
   /*--------------------------------------------------------------*/
   /*--------------------------------------------------------------*/
   auto SCRMatrix = GetSCRMatrix(DSIMesh, DSIRadius, DSIPoints, GT1, GT2);
-  auto SRMatrix  = GetSRFluxTrace(G, SCRMatrix.get(), Omega, DRMatrix,
+  auto SRMatrix  = GetSRFluxTrace(G, SCRMatrix.get(), Omega, DRMatrix, kBloch,
                                   RFMatrix, RFMatrixDirty);
 
   /*--------------------------------------------------------------*/

@@ -66,7 +66,7 @@ HMatrix *GetEMTPFTMatrix(RWGGeometry *G, cdouble Omega, IncField *IF,
                          bool Itemize=false);
 
 // matrix-trace version of DSIPFT for non-equilibrium calculations
-void GetDSIPFTTrace(RWGGeometry *G, cdouble Omega, HMatrix *DRMatrix,
+void GetDSIPFTTrace(RWGGeometry *G, cdouble Omega, HMatrix *DRMatrix, double *kBloch,
                     double PFT[NUMPFT],
                     const char *DSIMesh=nullptr, double DSIRadius=0.0, int DSIPoints=302,
                     bool FarField=false, const char *PlotFileName=nullptr,
@@ -206,8 +206,8 @@ void RWGGeometry::GetPFT(int SurfaceIndex, HVector *KN,
       GetDSIPFT(this, Omega, kBloch, KN, IF, PFT,
                 DSIMesh, DSIRadius, DSIPoints,
                 DSIFarField, FluxFileName, GT1, GT2);
-     else 
-      GetDSIPFTTrace(this, Omega, DRMatrix, PFT,
+     else
+      GetDSIPFTTrace(this, Omega, DRMatrix, kBloch, PFT,
                      DSIMesh, DSIRadius, DSIPoints,
                      DSIFarField, FluxFileName, GT1, GT2);
    }

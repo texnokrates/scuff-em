@@ -543,7 +543,16 @@ HMatrix *GetEMTPFTMatrix(RWGGeometry *G, cdouble Omega, IncField *IF,
                          HVector *KNVector, HMatrix *DRMatrix,
                          HMatrix *PFTMatrix, bool Interior,
                          int EMTPFTIMethod, bool Itemize)
-{ 
+{
+  /***************************************************************/
+  /* the scattered-PFT integrals below use the free-space Green's */
+  /* function between pairs of basis functions, which is not the  */
+  /* correct kernel for periodic (LATTICE) geometries; bail out   */
+  /* rather than silently returning wrong numbers.                */
+  /***************************************************************/
+  if (G->LDim>0)
+   ErrExit("EMTPFT is not supported for periodic (LATTICE) geometries");
+
   /***************************************************************/
   /***************************************************************/
   /***************************************************************/

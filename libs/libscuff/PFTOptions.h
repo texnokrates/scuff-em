@@ -144,12 +144,13 @@ class RWGGeometry;
     caller-owned FMatrix, which must have exactly NX rows and NUMSRFLUX
     columns.  RFMatrix, if non-null, must be a correctly sized
     precomputed reduced-field matrix (RFMatrixDirty=false to reuse).
+    kBloch must be non-null for periodic (LATTICE) geometries.
  */
 std::unique_ptr<HMatrix> GetSRFluxTrace(RWGGeometry *G, HMatrix *XMatrix,
-                   cdouble Omega, HMatrix *DRMatrix,
+                   cdouble Omega, HMatrix *DRMatrix, double *kBloch=nullptr,
                    HMatrix *RFMatrix=nullptr, bool RFMatrixDirty=true);
 void GetSRFluxTrace(RWGGeometry *G, HMatrix *XMatrix, cdouble Omega,
-                   HMatrix *DRMatrix, HMatrix &FMatrix,
+                   HMatrix *DRMatrix, HMatrix &FMatrix, double *kBloch=nullptr,
                    HMatrix *RFMatrix=nullptr, bool RFMatrixDirty=true);
 
 void GetKNBilinears(HVector *KNVector, HMatrix *DRMatrix,
