@@ -254,6 +254,10 @@ void RWGSurface::AddStraddlers(HMatrix *LBasis,
   for(int np=NumPanels-NumNew; np<NumPanels; np++)
    InitRWGPanel(Panels[np], Vertices);
 
+  free(NewVertices);                         // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+  free(static_cast<void *>(NewEdges));       // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+  free(static_cast<void *>(NewPanels));      // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+
   /*--------------------------------------------------------------*/
   /*- defragment the HalfRWGEdges array --------------------------*/
   /*--------------------------------------------------------------*/
