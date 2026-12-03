@@ -26,19 +26,27 @@ Cross-checked against [`upstream-issues-triage-2026-12-03.md`](upstream-issues-t
 - **#247** (*Inconsistent polarizability results on different machines using `scuff-static`*): ruled out as a basis-gauge issue — `applications/scuff-static/` and `libs/libStaticSolver/` never call `SVD`, `Eig`, `NSEig`, or `QR` (only LU solves in the deterministic panel/RWG basis).
 - **#47** (*`HMatrix::LUSolve()` for an already-factorized `HMatrix` imported from HDF5*): conceptually adjacent as missing factorization metadata in HDF5 (`ipiv` is not persisted alongside an LU-factorized `HMatrix`), though it fails explicitly via `ErrExit` (`ipiv == nullptr`) rather than producing a silent basis mismatch.
 
-## Related Defects Uncovered During the Audit
+## Related Defects Uncovered During the Audit (Fixed 2026-12-03)
 
-1. **Unspecified `zgeev_` eigenvalue ordering in `BeynSolve()` error estimation (`applications/scuff-spectrum/libBeyn.cc:275-283`)**
-   - `BeynSolve()` invokes `ProcessAMatrices()` independently on fine `(A0, A1)` and coarse `(A0Coarse, A1Coarse)` quadrature matrices and computes `EVErrors` by index-wise subtraction `EVErrors->ZV[k] -= Eigenvalues->ZV[k]`.
-   - Because `zgeev_` returns eigenvalues in arbitrary, BLAS/LAPACK/thread-dependent order (and `KCoarse` need not equal `K`), `EVErrors` can pair unrelated eigenvalues whenever $K \ge 2$ (the same `zgeev` ordering non-determinism noted in QPMS Issue 029), and the reported mode ordering itself is non-deterministic across backends.
-   - **Status:** Planned fix (deterministic eigenpair ordering in `ProcessAMatrices()` + 1-to-1 nearest-neighbor matching between fine and coarse eigenvalues in `BeynSolve()`).
+1. **Unspecified `zgeev_` eigenvalue ordering in `BeynSolve()` error estimation (`applications/scuff-spectrum/libBeyn.cc`)**
+   - `BeynSolve()` invoked `ProcessAMatrices()` independently on fine `(A0, A1)` and coarse `(A0Coarse, A1Coarse)` quadrature matrices and computed `EVErrors` by index-wise subtraction `EVErrors->ZV[k] -= Eigenvalues->ZV[k]`.
+   - Because `zgeev_` returns eigenvalues in arbitrary, BLAS/LAPACK/thread-dependent order (and `KCoarse` need not equal `K`), `EVErrors` could pair unrelated eigenvalues whenever $K \ge 2$ (the same `zgeev` ordering non-determinism noted in QPMS Issue 029), and the reported mode ordering itself was non-deterministic across backends.
+   - **Fix:** `ProcessAMatrices()` now sorts retained eigenpairs deterministically by `(Re(z), Im(z))` (and zeroes `Eigenvalues`/`Eigenvectors` when `K == 0`), and `BeynSolve()` matches fine and coarse eigenvalues 1-to-1 by nearest distance (falling back to 100% uncertainty for any unmatched fine mode when `KCoarse < K`).
 
-2. **`BeynSolver` `mallocEC`/`delete` mismatch and unconstructed `std::unique_ptr` members (`applications/scuff-spectrum/libBeyn.cc:45,92`)**
+2. **`BeynSolver` `mallocEC`/`delete` mismatch and unconstructed `std::unique_ptr` members (`applications/scuff-spectrum/libBeyn.{h,cc}`)**
    - Commit `76c4a439` converted `BeynSolver`'s 11 owning members to `std::unique_ptr`, but `CreateBeynSolver()` still allocated `BeynSolver` with `mallocEC(sizeof(*Solver))` while `DestroyBeynSolver()` freed it with `delete Solver;` (UB on unconstructed `std::unique_ptr` objects and `alloc-dealloc-mismatch` under ASan).
-   - **Status:** Planned fix (`new BeynSolver()` with NSDMIs on `BeynSolver`).
+   - **Fix:** `BeynSolver` now has NSDMIs and `std::vector<cdouble> Workspace`, `CreateBeynSolver()` allocates with `new BeynSolver()`, and `CreateBeynSolver`/`DestroyBeynSolver` annotate ownership via `gsl::owner<BeynSolver *>`.
 
-3. **`HMatrix::SVDCore()` complex `LWORK` unit mismatch, `LDU`/`LDVT` = 0 quirk, and shared `work`/`lwork` unit hazard (`libs/libhmat/LBWrappers.cc`)**
-   - In `HMatrix::SVDCore()` (`LHM_COMPLEX`, lines 852–863), `lworkOptimal = 2*(int)(real(zlworkOptimal))` resizes `work` to `real(zlworkOptimal)` complex doubles, then passes `lwork = 2*real(zlworkOptimal)` as `LWORK` to `zgesvd_`, which interprets `LWORK` in `COMPLEX*16` elements (2× the allocated buffer size — heap buffer overflow risk).
-   - Across `LBWrappers.cc`, the shared `HMatrix::work` byte buffer and `HMatrix::lwork` count track `double`s in some methods (`GetNorm`, `GetRCond`, `EigCore`, `SVDCore`) and `cdouble`s in others (`LUInvert`, `QR`), risking an undersized workspace whenever a complex `HMatrix` mixes those calls.
-   - In `HMatrix::SVDCore()` (lines 799, 810), `LDU = U ? U->NR : 0` and `LDVT = VT ? VT->NR : 0` violate LAPACK's `LDU >= 1` / `LDVT >= 1` requirement when `U` or `VT` is null, breaking singular-values-only `HMatrix::SVD()` (`INFO = -9`/`-11`; previously noted as a known quirk in `c++23-status-2026-10-27.md`).
-   - **Status:** Planned fix (byte-accurate workspace sizing helper in `LBWrappers.cc`, correct complex `LWORK` passed to `zgesvd_`, and `LDU`/`LDVT` floored at `1`).
+3. **`HMatrix::SVDCore()` complex `LWORK` unit mismatch, `LDU`/`LDVT` = 0 quirk, and shared `work`/`lwork` unit hazard (`libs/libhmat/LBWrappers.cc`, `libs/libhmat/libhmat.h`)**
+   - In `HMatrix::SVDCore()` (`LHM_COMPLEX`), `lworkOptimal = 2*(int)(real(zlworkOptimal))` resized `work` to `real(zlworkOptimal)` complex doubles, then passed `lwork = 2*real(zlworkOptimal)` as `LWORK` to `zgesvd_`, which interprets `LWORK` in `COMPLEX*16` elements (2× the allocated buffer size — heap buffer overflow risk).
+   - Across `LBWrappers.cc`, the shared `HMatrix::work` byte buffer and `HMatrix::lwork` count tracked `double`s in some methods (`GetNorm`, `GetRCond`, `EigCore`, `SVDCore`) and `cdouble`s in others (`LUInvert`, `QR`), risking an undersized workspace whenever a complex `HMatrix` mixed those calls.
+   - In `HMatrix::SVDCore()`, `LDU = U ? U->NR : 0` and `LDVT = VT ? VT->NR : 0` violated LAPACK's `LDU >= 1` / `LDVT >= 1` requirement when `U` or `VT` was null, breaking singular-values-only `HMatrix::SVD()` (`INFO = -9`/`-11`; previously noted as a known quirk in `c++23-status-2026-10-27.md`).
+   - In `HMatrix::QR()`, `dormqr_`/`zunmqr_` reused `dgeqrf_`/`zgeqrf_`'s `lworkOptimal` without querying its own minimum (`>= NR` when `NR > NC`).
+   - **Fix:** Added byte-accurate `EnsureWorkBytes()` across all `LBWrappers.cc` LAPACK workspace users, passed the exact element-unit `LWORK` to every routine (fixing `zgesvd_`), floored `LDU`/`LDVT` at `1`, queried `dormqr_`/`zunmqr_` in `QR()`, and replaced `SVDCore`'s raw `new[]`/`delete[]` `rwork` with `std::vector<double>`.
+
+## Verification (2026-12-03)
+
+- Added `TestHMatrixSVDAndWorkspaces` to `tests/unit/TestMain.cc` (`UnitTests`: real & complex singular-values-only `SVD()`, complex reduced `SVD(U, VT)` reconstruction and unitarity, cross-method `GetNorm`/`GetRCond`/`LUInvert` workspace reuse, tall complex `QR()`).
+- Added `tests/unit/BeynTest.cc` (CTest target `Beyn`: multi-mode nonlinear pencil ordering & 1-to-1 coarse-grid error matching, multiplicity-2 degenerate eigenvalues, empty contour, `BeynSolver` lifecycle under ASan/UBSan).
+- Verified clean builds and tests across two distinct LAPACK backends (OpenBLAS 0.3.34 LAPACK + ASan/UBSan, and distro netlib reference LAPACK + ASan/UBSan), across `OPENBLAS_NUM_THREADS=1` and `40`, on an end-to-end `scuff-spectrum` dielectric-sphere smoke test, and on the full 14/14 CTest suite (including `Mie` and `Fresnel`).
+
