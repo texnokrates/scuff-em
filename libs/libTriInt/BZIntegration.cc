@@ -103,7 +103,7 @@ int BZIntegrand_CCCubature(unsigned ndim, const double *u,
   cdouble Omega          = Args->Omega;
   BZIFunction BZIFunc    = Args->BZIFunc;
   void *UserData         = Args->UserData;
-  std::unique_ptr<HMatrix> RLBasis;
+  HMatrix *RLBasis       = Args->RLBasis;
   int SymmetryFactor     = Args->SymmetryFactor;
   int LDim               = RLBasis->NC;
 
@@ -164,7 +164,7 @@ void GetBZIntegral_CC(GetBZIArgStruct *Args,
   /***************************************************************/
   /***************************************************************/
   /***************************************************************/
-  std::unique_ptr<HMatrix> RLBasis;
+  HMatrix *RLBasis    = Args->RLBasis;
   int LDim            = RLBasis->NC;
   int FDim            = Args->FDim;
   int Order           = Args->Order;
@@ -213,7 +213,7 @@ void BZIntegrand_TC(double *u, void *pArgs, double *BZIntegrand)
   void *UserData         = Args->UserData;
   int FDim               = Args->FDim;
   int SymmetryFactor     = Args->SymmetryFactor;
-  std::unique_ptr<HMatrix> RLBasis;
+  HMatrix *RLBasis       = Args->RLBasis;
   int LDim               = RLBasis->NC;
   double **DataBuffer    = Args->DataBuffer;
 
@@ -309,7 +309,7 @@ int BZIntegrand_Angular(unsigned ndim, const double *u, void *pArgs,
   void *UserData      = Args->UserData;
   int FDim            = Args->FDim;
   double kRhoHat      = Args->kRhoHat;
-  std::unique_ptr<HMatrix> RLBasis;
+  HMatrix *RLBasis    = Args->RLBasis;
   int SymmetryFactor  = Args->SymmetryFactor;
   cdouble Omega       = Args->Omega;
   double *DeltaBZI    = Args->DataBuffer[2];
