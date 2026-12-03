@@ -252,10 +252,10 @@ void ComputePanelCharges(RWGGeometry *G, HVector *KN,
   /*--------------------------------------------------------------*/
   /*- contributions of interior edges  ---------------------------*/
   /*--------------------------------------------------------------*/
-  int BFIndex, ns, ne;
-  RWGSurface *S;
-  RWGEdge *E;
-  int PIOffset;
+  int BFIndex=0, ns=0, ne=0;
+  RWGSurface *S=nullptr;
+  RWGEdge *E=nullptr;
+  int PIOffset=0;
   if ( ContribOnly==0 || ContribOnly==INTERIORPOTENTIAL )
    for(BFIndex=0, ns=0; ns<G->NumSurfaces; ns++)
     {
@@ -345,10 +345,10 @@ void GetPortVoltages(RWGGeometry *G, HVector *KN,
    {
      cdouble VP, VM;
      Log("   scalar potential contribution");
-     const RWGPort *Port;
-     RWGSurface *SourceSurface;
-     RWGPanel *SourcePanel;
-     int iSourcePanel, PIOffset;
+     const RWGPort *Port=nullptr;
+     RWGSurface *SourceSurface=nullptr;
+     RWGPanel *SourcePanel=nullptr;
+     int iSourcePanel=0, PIOffset=0;
      double *EV[2];  // edge vertices
      double *PV[3];  // panel vertices
      for(size_t nPort=0; nPort<NumPorts; nPort++)
@@ -364,8 +364,8 @@ void GetPortVoltages(RWGGeometry *G, HVector *KN,
            RWGSurface *DestSurface=DestEdge.Surface;
            RWGPanel *DestPanel    = DestSurface->Panels[DestEdge.PanelIndex];
            int iQDest             = DestEdge.PaneliQ;
-           EV[0]                  = DestSurface->Vertices + 3*(DestPanel->VI[ (iQDest+1)%3 ]);
-           EV[1]                  = DestSurface->Vertices + 3*(DestPanel->VI[ (iQDest+2)%3 ]);
+           EV[0]                  = DestSurface->Vertices + static_cast<ptrdiff_t>(3)*(DestPanel->VI[ (iQDest+1)%3 ]);
+           EV[1]                  = DestSurface->Vertices + static_cast<ptrdiff_t>(3)*(DestPanel->VI[ (iQDest+2)%3 ]);
            for(int ns=0; ns<G->NumSurfaces; ns++)
             for(SourceSurface=G->Surfaces[ns], PIOffset=G->PanelIndexOffset[ns],
                 iSourcePanel=0; iSourcePanel<SourceSurface->NumPanels; iSourcePanel++)
@@ -392,8 +392,8 @@ void GetPortVoltages(RWGGeometry *G, HVector *KN,
            RWGSurface *DestSurface=DestEdge.Surface;
            RWGPanel *DestPanel    = DestSurface->Panels[DestEdge.PanelIndex];
            int iQDest             = DestEdge.PaneliQ;
-           EV[0]                  = DestSurface->Vertices + 3*(DestPanel->VI[ (iQDest+1)%3 ]);
-           EV[1]                  = DestSurface->Vertices + 3*(DestPanel->VI[ (iQDest+2)%3 ]);
+           EV[0]                  = DestSurface->Vertices + static_cast<ptrdiff_t>(3)*(DestPanel->VI[ (iQDest+1)%3 ]);
+           EV[1]                  = DestSurface->Vertices + static_cast<ptrdiff_t>(3)*(DestPanel->VI[ (iQDest+2)%3 ]);
            for(int ns=0; ns<G->NumSurfaces; ns++)
             for(SourceSurface=G->Surfaces[ns], PIOffset=G->PanelIndexOffset[ns],
                 iSourcePanel=0; iSourcePanel<SourceSurface->NumPanels; iSourcePanel++)

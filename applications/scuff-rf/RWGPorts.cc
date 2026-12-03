@@ -25,6 +25,7 @@
  */
 
 #include <cctype>
+#include <cerrno>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -47,6 +48,32 @@
 #ifdef USE_OPENMP
 #  include <omp.h>
 #endif
+
+/***************************************************************/
+/* strict numeric conversions for port-file parsing (sscanf()  */
+/* does not report conversion errors on malformed input)       */
+/***************************************************************/
+static bool ParseDouble(const char *s, double *d)
+{
+  char *End=nullptr;
+  errno=0;
+  double Value=strtod(s,&End);
+  if ( End==s || *End!='\0' || errno==ERANGE )
+   return false;
+  *d=Value;
+  return true;
+}
+
+static bool ParseInt(const char *s, int *i)
+{
+  char *End=nullptr;
+  errno=0;
+  long Value=strtol(s,&End,10);
+  if ( End==s || *End!='\0' || errno==ERANGE )
+   return false;
+  *i=static_cast<int>(Value);
+  return true;
+}
 
 using namespace scuff;
 
@@ -153,10 +180,11 @@ static bool PointInPolygon(double *X, double *V, int NumVertices)
   /* 3 or more vertices; check that the normals to the triangles  */
   /* formed by X and all sequential pairs of vertices are parallel*/
   /*--------------------------------------------------------------*/
-  double FirstZ[3], ThisZ[3], AD;
+  double FirstZ[3], ThisZ[3], AD=0.0;
   GetNormal(V+0, V+3, X, FirstZ);
   for(int nv=1; nv<NumVertices; nv++)
-   { GetNormal(V + 3*nv, V+3*((nv+1)%NumVertices), X, ThisZ);
+   { GetNormal(V + static_cast<ptrdiff_t>(3)*nv,
+               V + static_cast<ptrdiff_t>(3)*((nv+1)%NumVertices), X, ThisZ);
      AD=fabs(1.0-CosAngle(ThisZ,FirstZ)); // 'angle deviation'
      if (AD>1.0e-12)
       return false;
@@ -176,8 +204,8 @@ static RWGPortEdge MakeEdgePortEntry(RWGSurface *S, int EI)
   Entry.PaneliQ    = E->PIndex;
   Entry.Length     = E->Length;
 
-  double *V1=S->Vertices + 3*S->Panels[E->iPPanel]->VI[(E->PIndex+1)%3];
-  double *V2=S->Vertices + 3*S->Panels[E->iPPanel]->VI[(E->PIndex+2)%3];
+  double *V1=S->Vertices + static_cast<ptrdiff_t>(3)*S->Panels[E->iPPanel]->VI[(E->PIndex+1)%3];
+  double *V2=S->Vertices + static_cast<ptrdiff_t>(3)*S->Panels[E->iPPanel]->VI[(E->PIndex+2)%3];
   for(int d=0; d<3; d++)
    Entry.RefPoint[d]=0.5*(V1[d]+V2[d]);
 
@@ -198,8 +226,8 @@ static int CollectEdgesInPolygon(RWGSurface *S, double *PolygonVertices,
   for(int nei=0; nei<S->NumExteriorEdges; nei++)
    {
      RWGEdge *E=S->HalfRWGEdges[nei];
-     double *V1 = S->Vertices + 3*E->iV1;
-     double *V2 = S->Vertices + 3*E->iV2;
+     double *V1 = S->Vertices + static_cast<ptrdiff_t>(3)*E->iV1;
+     double *V2 = S->Vertices + static_cast<ptrdiff_t>(3)*E->iV2;
 
      if (    PointInPolygon(V1, PolygonVertices, NumVertices)
           && PointInPolygon(V2, PolygonVertices, NumVertices)
@@ -229,15 +257,15 @@ static int CollectPanelsAtPoint(RWGGeometry *G, const double X[3], double SnapTo
         RWGPanel *Panel=S->Panels[np];
         for(int iv=0; iv<3; iv++)
          {
-           double *V=S->Vertices + 3*Panel->VI[iv];
+           double *V=S->Vertices + static_cast<ptrdiff_t>(3)*Panel->VI[iv];
            if ( VecDistance(X,V) > SnapTol )
             continue;
 
            // the port-terminal subdomain function on this panel is the
            // RWG-type function with apex at vertex iv; its reference
            // length is the length of the opposite edge in the panel
-           double *V1=S->Vertices + 3*Panel->VI[(iv+1)%3];
-           double *V2=S->Vertices + 3*Panel->VI[(iv+2)%3];
+           double *V1=S->Vertices + static_cast<ptrdiff_t>(3)*Panel->VI[(iv+1)%3];
+           double *V2=S->Vertices + static_cast<ptrdiff_t>(3)*Panel->VI[(iv+2)%3];
 
            RWGPortEdge Entry;
            Entry.Surface    = S;
@@ -376,7 +404,7 @@ std::vector<RWGPort> ParsePortFile(RWGGeometry *G, const char *PortFileName)
   /***************************************************************/
   /* try to open the file ****************************************/
   /***************************************************************/
-  FILE *f=fopen(PortFileName,"r");
+  gsl::owner<FILE *> f=fopen(PortFileName,"r");
   if (f==nullptr)
    ErrExit("could not open file %s",PortFileName);
 
@@ -390,7 +418,8 @@ std::vector<RWGPort> ParsePortFile(RWGGeometry *G, const char *PortFileName)
   for(int ns=0; ns<G->NumSurfaces; ns++)
    for(int np=0; np<G->Surfaces[ns]->NumPanels; np++)
     for(int iv=0; iv<3; iv++)
-     { double *V=G->Surfaces[ns]->Vertices + 3*(G->Surfaces[ns]->Panels[np]->VI[iv]);
+     { double *V=G->Surfaces[ns]->Vertices
+             + static_cast<ptrdiff_t>(3)*(G->Surfaces[ns]->Panels[np]->VI[iv]);
        for(int d=0; d<3; d++)
         { GMin[d]=fmin(GMin[d],V[d]);
           GMax[d]=fmax(GMax[d],V[d]);
@@ -463,7 +492,7 @@ std::vector<RWGPort> ParsePortFile(RWGGeometry *G, const char *PortFileName)
 
         std::vector<double> VertexCoordinates(NumTokens-1);
         for(size_t nt=1; nt<NumTokens; nt++)
-         if ( 1!=sscanf(Tokens[nt],"%le",&(VertexCoordinates[nt-1])) )
+         if ( !ParseDouble(Tokens[nt], &(VertexCoordinates[nt-1])) )
           ErrExit("%s:%i: invalid vertex coordinate %s",PortFileName,LineNum,Tokens[nt]);
         int NumVertices=static_cast<int>((NumTokens-1)/3);
 
@@ -523,7 +552,7 @@ std::vector<RWGPort> ParsePortFile(RWGGeometry *G, const char *PortFileName)
 
         double V[6];
         for(int nt=0; nt<6; nt++)
-         if ( 1!=sscanf(Tokens[2+nt],"%le",V+nt) )
+         if ( !ParseDouble(Tokens[2+nt], V+nt) )
           ErrExit("%s:%i: invalid vertex coordinate %s",PortFileName,LineNum,Tokens[2+nt]);
 
         int NumAdded=CollectEdgesInPolygon(IsPositive ? PSurface : MSurface, V, 2,
@@ -571,8 +600,8 @@ std::vector<RWGPort> ParsePortFile(RWGGeometry *G, const char *PortFileName)
 
         for(size_t nt=1; nt<NumTokens; nt++)
          {
-           int EI;
-           if ( 1!=sscanf(Tokens[nt],"%i",&EI) )
+           int EI=0;
+           if ( !ParseInt(Tokens[nt], &EI) )
             ErrExit("%s:%i: syntax error %s",PortFileName,LineNum,Tokens[nt]);
            if ( EI<0 || EI>=S->NumExteriorEdges )
             ErrExit("object %s(%s): invalid exterior edge index %i",
@@ -590,9 +619,9 @@ std::vector<RWGPort> ParsePortFile(RWGGeometry *G, const char *PortFileName)
 
         double *Target = IsPositive ? PC.PRefPoint : PC.MRefPoint;
         if (    NumTokens!=4
-             || 1!=sscanf(Tokens[1],"%le",Target+0)
-             || 1!=sscanf(Tokens[2],"%le",Target+1)
-             || 1!=sscanf(Tokens[3],"%le",Target+2)
+             || !ParseDouble(Tokens[1],Target+0)
+             || !ParseDouble(Tokens[2],Target+1)
+             || !ParseDouble(Tokens[3],Target+2)
            )
          ErrExit("%s:%i: syntax error",PortFileName,LineNum);
 
@@ -760,7 +789,7 @@ void AddPortContributionsToPSD(RWGGeometry *G,
            RWGSurface *S=Edge.Surface;
            int PIOffset=G->PanelIndexOffset[S->Index];
            RWGPanel *Panel=S->Panels[Edge.PanelIndex];
-           double *Q=S->Vertices + 3*Edge.PaneliQ;
+           double *Q=S->Vertices + static_cast<ptrdiff_t>(3)*Edge.PaneliQ;
 
            // prefactor is *negative* for positive port edges
            cdouble PreFac = -1.0*Edge.Length * Weight / (2.0*Panel->Area);
@@ -785,7 +814,7 @@ void AddPortContributionsToPSD(RWGGeometry *G,
            RWGSurface *S=Edge.Surface;
            int PIOffset=G->PanelIndexOffset[S->Index];
            RWGPanel *Panel=S->Panels[Edge.PanelIndex];
-           double *Q=S->Vertices + 3*Edge.PaneliQ;
+           double *Q=S->Vertices + static_cast<ptrdiff_t>(3)*Edge.PaneliQ;
 
            // prefactor is *positive* for negative port edges
            cdouble PreFac = +1.0*Edge.Length * Weight / (2.0*Panel->Area);
@@ -816,7 +845,7 @@ void PlotPortsInGMSH(const std::vector<RWGPort> &Ports, const char *format, ...)
   vsnprintfEC(FileName,997,format,ap);
   va_end(ap);
 
-  FILE *f=fopen(FileName,"w");
+  gsl::owner<FILE *> f=fopen(FileName,"w");
   if (!f)
    { Warn("could not open file %s (skipping port plot)",FileName);
      return;
@@ -856,8 +885,8 @@ void PlotPortsInGMSH(const std::vector<RWGPort> &Ports, const char *format, ...)
        {
          RWGSurface *S=Edge.Surface;
          RWGPanel *Panel=S->Panels[Edge.PanelIndex];
-         double *V1 = S->Vertices + 3*Panel->VI[(Edge.PaneliQ+1)%3];
-         double *V2 = S->Vertices + 3*Panel->VI[(Edge.PaneliQ+2)%3];
+         double *V1 = S->Vertices + static_cast<ptrdiff_t>(3)*Panel->VI[(Edge.PaneliQ+1)%3];
+         double *V2 = S->Vertices + static_cast<ptrdiff_t>(3)*Panel->VI[(Edge.PaneliQ+2)%3];
          fprintf(f,"SL(%e,%e,%e,%e,%e,%e) {%i,%i};\n",
                     V1[0],V1[1],V1[2],V2[0],V2[1],V2[2],Value,Value);
          fprintf(f,"\n\n");
