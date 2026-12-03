@@ -448,13 +448,17 @@ GBarAccelerator *CreateGBarAccelerator(HMatrix *LBasis,
        XPoints[n] = ((double)n)*DeltaX - 0.5*L0;
 
       #define MAXRHOPOINTS 1000
-      double RhoPoints[MAXRHOPOINTS];
+      /* the grid can legitimately need more than MAXRHOPOINTS points
+         for extended-rho domains, so grow dynamically instead of
+         overflowing the historical fixed-size stack buffer */
+      std::vector<double> RhoPoints;
+      RhoPoints.reserve( MAXRHOPOINTS );
       double MinDeltaRho = (RhoMax-RhoMin) / MAXRHOPOINTS;
-      RhoPoints[0]=RhoMin;
+      RhoPoints.push_back(RhoMin);
       int nRho=0;
       bool Done=false;
       while(!Done)
-       { 
+       {
          double Rho = RhoPoints[nRho];
          GetOptimalGridSpacing1D(GBA,  0.0*L0, Rho, RelTol, MinDelta, 0);
          GetOptimalGridSpacing1D(GBA, -0.5*L0, Rho, RelTol, Delta, MinDelta);
@@ -463,9 +467,10 @@ GBarAccelerator *CreateGBarAccelerator(HMatrix *LBasis,
           { DeltaRho = RhoMax - Rho;
             Done=true;
           };
-         RhoPoints[++nRho] = Rho + DeltaRho;
+         RhoPoints.push_back(Rho + DeltaRho);
+         nRho++;
        };
-      nRho++; 
+      nRho++;
 
       Log("  Initializing %ix%i interpolation table with ",nx,nRho);
       Log("  X points at [%g:%g:%g] ",0.0,DeltaX,L0);
@@ -481,7 +486,7 @@ GBarAccelerator *CreateGBarAccelerator(HMatrix *LBasis,
        }
 
       GBA->I3D=0;
-      GBA->I2D=new Interp2D(XPoints, nx, RhoPoints, nRho,
+      GBA->I2D=new Interp2D(XPoints, nx, RhoPoints.data(), nRho, // NOLINT(cppcoreguidelines-owning-memory) -- owned by GBarAccelerator, deleted in DestroyGBarAccelerator
                             2, GBarVDPhi2D, (void *)GBA, LMDILogLevel);
 
       delete[] XPoints;
