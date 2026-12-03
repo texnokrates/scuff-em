@@ -31,6 +31,7 @@
 #include <time.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <memory>
 #include <string>
 
@@ -131,9 +132,14 @@ void ProcessEPFile(RWGGeometry *G, HVector *KN, cdouble Omega,
   /***************************************************************/
   /* create the output file **************************************/
   /***************************************************************/
-  char buffer[1000], FieldFileName[1000];
-  snprintf(buffer,1000,"%s.fields",FileBase);
-  FILE *FieldFile=CreateUniqueFile(buffer,1,FieldFileName);
+  std::string FieldBase = std::string(FileBase) + ".fields";
+  char FieldFileName[1000]{};
+  std::unique_ptr<FILE, int (*)(FILE *)> FieldFile(
+      CreateUniqueFile(FieldBase.c_str(), 1, FieldFileName), &fclose);
+  if (!FieldFile)
+   ErrExit("could not open file %s for writing (%s)",
+           FieldFileName[0] != '\0' ? FieldFileName : FieldBase.c_str(),
+           strerror(errno));
 
   /***************************************************************/
   /* call the usual scuff-EM routine to get the contribution of  */
@@ -145,29 +151,28 @@ void ProcessEPFile(RWGGeometry *G, HVector *KN, cdouble Omega,
   /* now go through the list of evaluation points and add the    */
   /* contributions of driven ports to the fields at each point   */
   /***************************************************************/
-  double X[3];
-  cdouble EH[6];
-  int np, nc;
-  for(np=0; np<XMatrix->NR; np++)
-   { 
+  double X[3]{};
+  cdouble EH[6]{};
+  for(int np=0; np<XMatrix->NR; np++)
+   {
      X[0]=XMatrix->GetEntryD(np, 0);
      X[1]=XMatrix->GetEntryD(np, 1);
      X[2]=XMatrix->GetEntryD(np, 2);
-     fprintf(FieldFile,"%e %e %e ",X[0],X[1],X[2]);
+     fprintf(FieldFile.get(),"%e %e %e ",X[0],X[1],X[2]);
 
      GetFieldOfDrivenPorts(Ports, PortCurrents, Omega, X, EH);
 
-     for(nc=0; nc<6; nc++)
-      { 
+     for(int nc=0; nc<6; nc++)
+      {
         EH[nc] += FMatrix->GetEntry(np, nc);
-        fprintf(FieldFile,"%.8e %.8e ",real(EH[nc]),imag(EH[nc]));
+        fprintf(FieldFile.get(),"%.8e %.8e ",real(EH[nc]),imag(EH[nc]));
       };
 
-     fprintf(FieldFile,"\n");
-     fflush(FieldFile);
+     fprintf(FieldFile.get(),"\n");
+     fflush(FieldFile.get());
    };
 
-  fclose(FieldFile);
+  FieldFile.reset();
   printf("Components of radiated fields written to file %s.\n",FieldFileName);
 
 }

@@ -337,9 +337,9 @@ bool CheckEnv(const char *Name, bool LogSuccess=true);
 void AppendEnv(const char *Name, const char *Separator, const char *format, ...)
   SCUFF_PRINTF_FORMAT(3,4);
 
-FILE *CreateUniqueFile(const char *Base, int ConsoleMessage, char *FileName);
-FILE *CreateUniqueFile(const char *Base, int ConsoleMessage); 
-FILE *CreateUniqueFile(const char *Base);
+gsl::owner<FILE *> CreateUniqueFile(const char *Base, int ConsoleMessage, char *FileName);
+gsl::owner<FILE *> CreateUniqueFile(const char *Base, int ConsoleMessage); 
+gsl::owner<FILE *> CreateUniqueFile(const char *Base);
 
 void SetCodeMarker(const char *Marker);
 void InstallHRSignalHandler();

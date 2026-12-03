@@ -6,12 +6,15 @@
  * regression coverage remains in tests/Mie and tests/Fresnel.
  */
 
+#include <cerrno>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <functional>
+#include <memory>
 #include <string>
 
 #include "libhrutil.h"
@@ -541,12 +544,72 @@ void TestHMatrixLUHDF5RoundTrip()
 }
 #endif /* HAVE_HDF5 */
 
+void TestCreateUniqueFile()
+{
+  const std::filesystem::path BaseDir =
+      std::filesystem::temp_directory_path() / "scuff-create-unique-file-test";
+  std::error_code EC;
+  std::filesystem::remove_all(BaseDir, EC);
+  std::filesystem::create_directories(BaseDir, EC);
+  CHECK(!EC);
+
+  const std::string Base = (BaseDir / "sample.out").string();
+  char CreatedName[MAXSTR_UNDER_TEST]{};
+
+  /* First call creates Base directly; second call avoids collision with .1. */
+  {
+    std::unique_ptr<FILE, int (*)(FILE *)> F0(
+        CreateUniqueFile(Base.c_str(), 0, CreatedName), &std::fclose);
+    CHECK(F0 != nullptr);
+    CHECK_STRING(CreatedName, Base.c_str());
+    std::fprintf(F0.get(), "first\n");
+  }
+  {
+    std::unique_ptr<FILE, int (*)(FILE *)> F1(
+        CreateUniqueFile(Base.c_str(), 0, CreatedName), &std::fclose);
+    CHECK(F1 != nullptr);
+    const std::string Expected1 = Base + ".1";
+    CHECK_STRING(CreatedName, Expected1.c_str());
+    std::fprintf(F1.get(), "second\n");
+  }
+
+  /* Unwritable / missing parent directory must return nullptr, populate the
+     attempted filename, and preserve a nonzero errno (upstream #234). */
+  {
+    const std::string Missing = (BaseDir / "no-such-dir" / "out.zparms").string();
+    CreatedName[0] = '\0';
+    errno = 0;
+    std::unique_ptr<FILE, int (*)(FILE *)> FBad(
+        CreateUniqueFile(Missing.c_str(), 0, CreatedName), &std::fclose);
+    CHECK(FBad == nullptr);
+    CHECK(errno != 0);
+    CHECK_STRING(CreatedName, Missing.c_str());
+  }
+
+  /* Null or empty base must return nullptr with EINVAL. */
+  {
+    errno = 0;
+    std::unique_ptr<FILE, int (*)(FILE *)> FNull(
+        CreateUniqueFile(nullptr, 0, nullptr), &std::fclose);
+    CHECK(FNull == nullptr);
+    CHECK(errno == EINVAL);
+    errno = 0;
+    std::unique_ptr<FILE, int (*)(FILE *)> FEmpty(
+        CreateUniqueFile("", 0, nullptr), &std::fclose);
+    CHECK(FEmpty == nullptr);
+    CHECK(errno == EINVAL);
+  }
+
+  std::filesystem::remove_all(BaseDir, EC);
+}
+
 } // namespace
 
 int main()
 {
   const TestCase Tests[] = {
     {"path helpers", TestPathHelpers},
+    {"create unique file", TestCreateUniqueFile},
     {"complex parsing", TestComplexParsing},
     {"complex formatting", TestComplexFormatting},
     {"tokenize", TestTokenize},

@@ -30,6 +30,7 @@
 #include <math.h>
 #include <time.h>
 
+#include <cerrno>
 #include <libhrutil.h>
 #include <libhmat.h>
 #include <libscuff.h>
@@ -50,6 +51,10 @@ extern int WriteLogFile;
 /*!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!*/
 
 using namespace scuff;
+
+namespace {
+using UniqueFile = std::unique_ptr<FILE, int (*)(FILE *)>;
+} // namespace
 
 #define MAXFREQ  10    // max number of frequencies
 #define MAXCACHE 10    // max number of cache files for preload
@@ -161,7 +166,7 @@ int main(int argc, char *argv[])
   /* create the log file *****************************************/
   /***************************************************************/
   SetLogFileName("scuff-rf.log");
-  Log("%s " VERSIONSTRING " running on %s with arguments ",argv[0],getenv("HOST"));
+  Log("%s " VERSIONSTRING " running on %s with arguments ",argv[0],GetHostName());
   Log("%s ",argv[0]);
   for(int narg=1; narg<argc; narg++)
    LogC("%s ",argv[narg]);
@@ -188,8 +193,8 @@ int main(int argc, char *argv[])
                          Ports[np].M.Edges.size(), Ports[np].M.Perimeter);
       };
 
-     PlotPortsInGMSH(Ports, "%s.ports.pp", GetFileBase(G->GeoFileName));
-     fprintf(stderr,"RF ports plotted to file %s.ports.pp.\n",GetFileBase(G->GeoFileName));
+     PlotPortsInGMSH(Ports, "%s.ports.pp", FileBase.c_str());
+     fprintf(stderr,"RF ports plotted to file %s.ports.pp.\n",FileBase.c_str());
      fprintf(stderr,"Thank you for your support.\n");
      return 0;   /* legacy exited with status 1 on this success path */
    };
@@ -258,60 +263,68 @@ int main(int argc, char *argv[])
   /***************************************************************/
   /* create output files *****************************************/
   /***************************************************************/
-  char TimeString[200];
+  char TimeString[200]{};
   time_t MyTime=time(nullptr);
   struct tm *MyTm=localtime(&MyTime);
   strftime(TimeString,30,"%D::%T",MyTm);
 
-  FILE *ZParFile=nullptr;
-  char ZParFileName[1000];
+  UniqueFile ZParFile(nullptr, &fclose);
+  char ZParFileName[MAXSTR]{};
   std::unique_ptr<HMatrix> ZMatrix;
   if (ZParameters)
    {
-     snprintf(ZParFileName,999,"%s.zparms",GetFileBase(G->GeoFileName));
-     ZParFile=CreateUniqueFile(ZParFileName,1,ZParFileName);
-     setvbuf(ZParFile,nullptr,_IONBF,0);
-     fprintf(ZParFile,"# %s ran on %s (%s)\n",argv[0],getenv("HOST"),TimeString);
-     fprintf(ZParFile,"# command-line arguments: \n#");
+     std::string ZParBase = FileBase + ".zparms";
+     ZParFile = UniqueFile(CreateUniqueFile(ZParBase.c_str(),1,ZParFileName), &fclose);
+     if (!ZParFile)
+      ErrExit("could not open file %s for writing (%s)",
+              ZParFileName[0] != '\0' ? ZParFileName : ZParBase.c_str(),
+              strerror(errno));
+     setvbuf(ZParFile.get(),nullptr,_IONBF,0);
+     fprintf(ZParFile.get(),"# %s ran on %s (%s)\n",argv[0],GetHostName(),TimeString);
+     fprintf(ZParFile.get(),"# command-line arguments: \n#");
      for(int narg=0; narg<argc; narg++)
-      fprintf(ZParFile,"%s ",argv[narg]);
-     fprintf(ZParFile,"\n#\n");
-     fprintf(ZParFile,"# columns:\n");
-     fprintf(ZParFile,"# 1 frequency (GHz)\n");
-     fprintf(ZParFile,"# 2,3 real,imag Z_{11} \n");
+      fprintf(ZParFile.get(),"%s ",argv[narg]);
+     fprintf(ZParFile.get(),"\n#\n");
+     fprintf(ZParFile.get(),"# columns:\n");
+     fprintf(ZParFile.get(),"# 1 frequency (GHz)\n");
+     fprintf(ZParFile.get(),"# 2,3 real,imag Z_{11} \n");
      if (NumPorts>1)
-      { fprintf(ZParFile,"# 4,5 real,imag Z_{12} \n");
-        fprintf(ZParFile,"# ...\n");
-        fprintf(ZParFile,"# %i, %i real, imag Z_{%i%i}\n",
-                   2*NumPorts*NumPorts, 2*NumPorts*NumPorts+1, 
-                   NumPorts+1,NumPorts+1);
+      { fprintf(ZParFile.get(),"# 4,5 real,imag Z_{12} \n");
+        fprintf(ZParFile.get(),"# ...\n");
+        fprintf(ZParFile.get(),"# %i, %i real, imag Z_{%i%i}\n",
+                   2*NumPorts*NumPorts, 2*NumPorts*NumPorts+1,
+                   NumPorts, NumPorts);
       };
 
      ZMatrix  = std::make_unique<HMatrix>(NumPorts, NumPorts, LHM_COMPLEX);
    };
 
-  FILE *SParFile=nullptr;
-  char SParFileName[1000];
+  UniqueFile SParFile(nullptr, &fclose);
+  char SParFileName[MAXSTR]{};
   std::unique_ptr<HMatrix> SMatrix;
   if (SParameters)
-   { 
-     snprintf(SParFileName,999,"%s.sparms",GetFileBase(G->GeoFileName));
-     SParFile=CreateUniqueFile(SParFileName,1,SParFileName);
-     setvbuf(SParFile,nullptr,_IONBF,0);
-     fprintf(SParFile,"# %s ran on %s (%s)\n",argv[0],getenv("HOST"),TimeString);
-     fprintf(SParFile,"# command-line arguments: \n#");
+   {
+     std::string SParBase = FileBase + ".sparms";
+     SParFile = UniqueFile(CreateUniqueFile(SParBase.c_str(),1,SParFileName), &fclose);
+     if (!SParFile)
+      ErrExit("could not open file %s for writing (%s)",
+              SParFileName[0] != '\0' ? SParFileName : SParBase.c_str(),
+              strerror(errno));
+     setvbuf(SParFile.get(),nullptr,_IONBF,0);
+     fprintf(SParFile.get(),"# %s ran on %s (%s)\n",argv[0],GetHostName(),TimeString);
+     fprintf(SParFile.get(),"# command-line arguments: \n#");
      for(int narg=0; narg<argc; narg++)
-      fprintf(SParFile,"%s ",argv[narg]);
-     fprintf(SParFile,"\n#\n"); 
-     fprintf(SParFile,"# columns:\n");
-     fprintf(SParFile,"# 1 frequency (GHz)\n");
-     fprintf(SParFile,"# 2,3 real,imag S_{11} \n");
+      fprintf(SParFile.get(),"%s ",argv[narg]);
+     fprintf(SParFile.get(),"\n#\n"); 
+     fprintf(SParFile.get(),"# columns:\n");
+     fprintf(SParFile.get(),"# 1 frequency (GHz)\n");
+     fprintf(SParFile.get(),"# 2,3 real,imag S_{11} \n");
      if (NumPorts>1)
-      { fprintf(SParFile,"# 4,5 real,imag S_{12} \n");
-        fprintf(SParFile,"# ...\n");
-        fprintf(SParFile,"# %i, %i real, imag S_{%i%i}\n",
-                   2*NumPorts*NumPorts,2*NumPorts*NumPorts+1, 
-                   NumPorts+1,NumPorts+1);
+      { fprintf(SParFile.get(),"# 4,5 real,imag S_{12} \n");
+        fprintf(SParFile.get(),"# ...\n");
+        fprintf(SParFile.get(),"# %i, %i real, imag S_{%i%i}\n",
+                   2*NumPorts*NumPorts,2*NumPorts*NumPorts+1,
+                   NumPorts, NumPorts);
       };
 
      SMatrix  = std::make_unique<HMatrix>(NumPorts, NumPorts, LHM_COMPLEX);
@@ -322,11 +335,15 @@ int main(int argc, char *argv[])
   /*******************************************************************/
   /*******************************************************************/
   /*******************************************************************/
-  FILE *MomentFile=nullptr;
+  UniqueFile MomentFile(nullptr, &fclose);
   std::unique_ptr<HMatrix> PM, PSD;
   if (Moments)
    { PM      = std::make_unique<HMatrix>(G->NumSurfaces, 6, LHM_COMPLEX);
-     MomentFile=vfopen("%s.moments","w",GetFileBase(G->GeoFileName));
+     std::string MomentFileName = FileBase + ".moments";
+     MomentFile = UniqueFile(fopen(MomentFileName.c_str(),"w"), &fclose);
+     if (!MomentFile)
+      ErrExit("could not open file %s for writing (%s)",
+              MomentFileName.c_str(), strerror(errno));
      PSD      = std::make_unique<HMatrix>(G->TotalPanels, 13, LHM_COMPLEX);
    }
 
@@ -396,13 +413,13 @@ int main(int argc, char *argv[])
              { G->GetDipoleMoments(Omega, KN.get(), *PM);
                SetDefaultCD2SFormat("%+.6e %+.6e");
                for(int ns=0; ns<G->NumSurfaces; ns++)
-                fprintf(MomentFile,"%e %i BEFORE %s %s %s %s %s %s %s \n",
+                fprintf(MomentFile.get(),"%e %i BEFORE %s %s %s %s %s %s %s \n",
                                     real(Omega),G->TotalPanels,G->Surfaces[ns]->Label,
                                     CD2S(PM->GetEntry(ns,0)), CD2S(PM->GetEntry(ns,1)), CD2S(PM->GetEntry(ns,2)),
                                     CD2S(PM->GetEntry(ns,3)), CD2S(PM->GetEntry(ns,4)), CD2S(PM->GetEntry(ns,5)));
 
                G->GetPanelSourceDensities(Omega, KN.get(), *PSD);
-               G->PlotSurfaceCurrents(PSD.get(), Omega, "%s_Before(WO).pp",GetFileBase(G->GeoFileName));
+               G->PlotSurfaceCurrents(PSD.get(), Omega, "%s_Before(WO).pp",FileBase.c_str());
 
                SetDefaultCD2SFormat("{%+.2e,%+.2e}");
                cdouble Charge=0.0, DPM[3]={0.0, 0.0, 0.0};
@@ -416,7 +433,7 @@ int main(int argc, char *argv[])
                printf("{Q,P} before (WO) = %s %s %s %s\n",CD2S(Charge),CD2S(DPM[0]),CD2S(DPM[1]),CD2S(DPM[2]));
 
                AddPortContributionsToPSD(G.get(), Ports, PortCurrents, Omega, PSD.get());
-               G->PlotSurfaceCurrents(PSD.get(), Omega, "%s_Before(W).pp",GetFileBase(G->GeoFileName));
+               G->PlotSurfaceCurrents(PSD.get(), Omega, "%s_Before(W).pp",FileBase.c_str());
 
                Charge=0.0; DPM[0]=DPM[1]=DPM[2]=0.0;
                for(int npPanel=0; npPanel<PSD->NR; npPanel++)
@@ -442,13 +459,13 @@ int main(int argc, char *argv[])
              { G->GetDipoleMoments(Omega, KN.get(), *PM);
                SetDefaultCD2SFormat("%+.6e %+.6e");
                for(int ns=0; ns<G->NumSurfaces; ns++)
-                fprintf(MomentFile,"%e %i AFTER %s %s %s %s %s %s %s \n",
+                fprintf(MomentFile.get(),"%e %i AFTER %s %s %s %s %s %s %s \n",
                                     real(Omega),G->TotalPanels,G->Surfaces[ns]->Label,
                                     CD2S(PM->GetEntry(ns,0)), CD2S(PM->GetEntry(ns,1)), CD2S(PM->GetEntry(ns,2)),
                                     CD2S(PM->GetEntry(ns,3)), CD2S(PM->GetEntry(ns,4)), CD2S(PM->GetEntry(ns,5)));
 
                G->GetPanelSourceDensities(Omega, KN.get(), *PSD);
-               G->PlotSurfaceCurrents(PSD.get(), Omega, "%s_AfterWO.pp",GetFileBase(G->GeoFileName));
+               G->PlotSurfaceCurrents(PSD.get(), Omega, "%s_AfterWO.pp",FileBase.c_str());
 
                SetDefaultCD2SFormat("{%+.2e,%+.2e}");
                cdouble Charge=0.0, DPM[3]={0.0, 0.0, 0.0};
@@ -462,7 +479,7 @@ int main(int argc, char *argv[])
                printf("{Q,P} after (WO) = %s %s %s %s\n",CD2S(Charge),CD2S(DPM[0]),CD2S(DPM[1]),CD2S(DPM[2]));
 
                AddPortContributionsToPSD(G.get(), Ports, PortCurrents, Omega, PSD.get());
-               G->PlotSurfaceCurrents(PSD.get(), Omega, "%s_AfterW.pp",GetFileBase(G->GeoFileName));
+               G->PlotSurfaceCurrents(PSD.get(), Omega, "%s_AfterW.pp",FileBase.c_str());
 
                Charge=DPM[0]=DPM[1]=DPM[2]=0.0;
                for(int npPanel=0; npPanel<PSD->NR; npPanel++)
@@ -491,12 +508,12 @@ int main(int argc, char *argv[])
          /*- write Z parameters to output file if that was requested    -*/
          /*--------------------------------------------------------------*/
          if (ZParameters)
-          { fprintf(ZParFile,"%e ",Freq);
+          { fprintf(ZParFile.get(),"%e ",Freq);
             for(np=0; np<NumPorts; np++)
              for(npp=0; npp<NumPorts; npp++)
-              fprintf(ZParFile,"%e %e ",real(ZMatrix->GetEntry(np,npp)), 
+              fprintf(ZParFile.get(),"%e %e ",real(ZMatrix->GetEntry(np,npp)), 
                                         imag(ZMatrix->GetEntry(np,npp)));
-            fprintf(ZParFile,"\n");
+            fprintf(ZParFile.get(),"\n");
           };
 
          /*--------------------------------------------------------------*/
@@ -504,11 +521,11 @@ int main(int argc, char *argv[])
          /*--------------------------------------------------------------*/
          if (SParameters)
           { ZToS(ZMatrix.get(), SMatrix.get());
-            fprintf(SParFile,"%e ",Freq);
+            fprintf(SParFile.get(),"%e ",Freq);
             for(np=0; np<NumPorts; np++)
              for(npp=0; npp<NumPorts; npp++)
-              fprintf(SParFile,"%e %e ",real(SMatrix->GetEntry(np,npp)), imag(SMatrix->GetEntry(np,npp)));
-            fprintf(SParFile,"\n");
+              fprintf(SParFile.get(),"%e %e ",real(SMatrix->GetEntry(np,npp)), imag(SMatrix->GetEntry(np,npp)));
+            fprintf(SParFile.get(),"\n");
           };
        }; // if (ZParameters || SParameters) 
 
@@ -554,14 +571,14 @@ int main(int argc, char *argv[])
   /***************************************************************/
   /***************************************************************/
   if (ZParameters)
-   { fclose(ZParFile);
+   { ZParFile.reset();
      printf("Z-parameters vs. frequency written to file %s\n",ZParFileName);
    }
   if (SParameters)
-   { fclose(SParFile);
+   { SParFile.reset();
      printf("S-parameters vs. frequency written to file %s\n",SParFileName);
    }
   if (Moments)
-   fclose(MomentFile);
+   MomentFile.reset();
   printf("Thank you for your support.\n");
 }

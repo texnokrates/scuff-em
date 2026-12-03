@@ -132,8 +132,8 @@ def main():
             cwd=tmp, mesh_path=mesh_path,
         )
 
-        # Note: scuff-rf derives the .zparms filename from the geometry file
-        # basename (not --FileBase) and writes it to the working directory.
+        # Note: without --FileBase, scuff-rf derives the .zparms filename from
+        # the geometry file basename and writes it to the working directory.
         z_file = os.path.join(
             tmp, os.path.basename(geo_file).replace(".scuffgeo", "") + ".zparms"
         )
@@ -154,6 +154,70 @@ def main():
                 raise AssertionError(f"Z-parameter row frequency {row[0]} != {freq}")
             if row[1] == 0.0 and row[2] == 0.0:
                 raise AssertionError(f"Z11 at f={freq} is identically zero")
+
+        #--------------------------------------------------------------
+        # Part 3: upstream issue #234 — running --ZParameters/--SParameters in
+        # a read-only directory previously segfaulted in setvbuf(NULL, ...)
+        # because CreateUniqueFile() returned NULL unchecked.  It must now exit
+        # cleanly with an explicit file-open diagnostic, and passing --FileBase
+        # pointing to a writable directory must succeed from the same read-only
+        # working directory.
+        #--------------------------------------------------------------
+        ro_dir = os.path.join(tmp, "readonly")
+        out_dir = os.path.join(tmp, "writable_out")
+        os.makedirs(ro_dir)
+        os.makedirs(out_dir)
+        os.chmod(ro_dir, 0o555)
+        try:
+            env = dict(os.environ)
+            env["OMP_NUM_THREADS"] = env.get("OMP_NUM_THREADS", "2")
+            env["SCUFF_MESH_PATH"] = mesh_path
+            proc = subprocess.run(
+                [
+                    scuff_rf,
+                    "--geometry", geo_file,
+                    "--portfile", port_file,
+                    "--ZParameters", "--SParameters",
+                    "--frequency", "3.2",
+                ],
+                cwd=ro_dir, env=env,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            )
+            if proc.returncode <= 0:
+                raise AssertionError(
+                    f"Expected clean nonzero exit in read-only dir, got {proc.returncode}:\n{proc.stdout}"
+                )
+            if "could not open file" not in proc.stdout:
+                raise AssertionError(
+                    f"Expected 'could not open file' diagnostic in read-only dir, got:\n{proc.stdout}"
+                )
+
+            ro_base = os.path.join(out_dir, "FromRO")
+            run_cmd(
+                [
+                    scuff_rf,
+                    "--geometry", geo_file,
+                    "--portfile", port_file,
+                    "--ZParameters", "--SParameters",
+                    "--frequency", "3.2",
+                    "--FileBase", ro_base,
+                ],
+                cwd=ro_dir, mesh_path=mesh_path,
+            )
+            for ext in (".zparms", ".sparms"):
+                path = ro_base + ext
+                if not os.path.isfile(path):
+                    raise AssertionError(f"Output file not created with --FileBase: {path}")
+                with open(path, encoding="utf-8") as f:
+                    data_rows = [
+                        [float(x) for x in ln.split()]
+                        for ln in f if ln.strip() and not ln.startswith("#")
+                    ]
+                if len(data_rows) != 1:
+                    raise AssertionError(f"Expected 1 row in {path}, got {len(data_rows)}")
+                assert_finite(path, data_rows[0])
+        finally:
+            os.chmod(ro_dir, 0o755)
 
     print("TestScuffRF: all checks passed.")
     return 0

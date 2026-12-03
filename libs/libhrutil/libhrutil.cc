@@ -27,6 +27,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <errno.h>
 #include <time.h>
 #include <sys/time.h>
 #include <sys/stat.h>
@@ -891,35 +892,51 @@ void z2s(cdouble z, char *zStr)
 /* with space for at least MAXSTR characters, which is filled  */
 /* in with the name of the file that was eventually created.   */
 /***************************************************************/
-FILE *CreateUniqueFile(const char *Base, int ConsoleMessage, char *FileName)
+gsl::owner<FILE *> CreateUniqueFile(const char *Base, int ConsoleMessage, char *FileName)
  {
-   FILE *f;
-   char NewFileName[MAXSTR];
-   int N;
+   if (Base==nullptr || Base[0]=='\0')
+    { errno=EINVAL;
+      return nullptr;
+    }
+
+   gsl::owner<FILE *> f=nullptr;
+   char NewFileName[MAXSTR]{};
+   int N=0;
 
    for(N=0; N<MAXSTR; N++)
-    { 
-      if (N==0)
-       snprintf(NewFileName,sizeof(NewFileName)-10,"%s",Base);
-      else
-       snprintf(NewFileName,sizeof(NewFileName)-10,"%s.%i",Base,N);
+    {
+      int Written = (N==0)
+        ? snprintf(NewFileName,sizeof(NewFileName),"%s",Base)
+        : snprintf(NewFileName,sizeof(NewFileName),"%s.%i",Base,N);
+      if (Written<0 || static_cast<size_t>(Written)>=sizeof(NewFileName))
+       { errno=ENAMETOOLONG;
+         return nullptr;
+       }
 
       f=fopen(NewFileName,"r");
       if (f==nullptr) break;
       fclose(f);
-
+      f=nullptr;
     };
-   if (f!=nullptr)
-    return nullptr;
+   if (N==MAXSTR)
+    { errno=EEXIST;
+      return nullptr;
+    }
 
    f=fopen(NewFileName,"w");
+   int SavedErrno=errno;
+
+   if (FileName!=nullptr)
+    snprintf(FileName,MAXSTR,"%s",NewFileName);
+
+   if (f==nullptr)
+    { errno=SavedErrno;
+      return nullptr;
+    }
 
    if ( ConsoleMessage && N>0 )
     fprintf(stderr,"\n ** WARNING: file %s exists (writing to file %s instead)\n",
             Base,NewFileName);
-                  
-   if (FileName)
-    snprintf(FileName,MAXSTR,"%s",NewFileName);
 
    return f;
 
@@ -959,10 +976,10 @@ char *GetHostName()
 }
   
 
-FILE *CreateUniqueFile(const char *Base, int ConsoleMessage) 
+gsl::owner<FILE *> CreateUniqueFile(const char *Base, int ConsoleMessage) 
  { return CreateUniqueFile(Base,ConsoleMessage,nullptr); }
 
-FILE *CreateUniqueFile(const char *Base) 
+gsl::owner<FILE *> CreateUniqueFile(const char *Base) 
  { return CreateUniqueFile(Base,0,nullptr); }
 
 /***************************************************************/
@@ -985,7 +1002,7 @@ static void SignalHandler(int WhichSignal)
   FILE *f = (LogFileName ? fopen(LogFileName,"a") : stderr );
   if (f==nullptr)
    f=stderr;
-  else
+  else if (LogFileName!=nullptr)
    OpenedHere=true;
 
   dprintf(fileno(f),"\n\n**<><> received signal %i ",WhichSignal);
