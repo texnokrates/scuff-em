@@ -10,9 +10,9 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 
 | Status | Issues |
 |---|---|
-| **Fixed in our fork** | #250/#184 (GMSH MSH v4), #246 (`scuff-integrate` `.SRFlux` `DataColumn 0`), #245 (`--TransFile` in `scuff-scatter` & `scuff-ldos`) |
+| **Fixed in our fork** | #250/#184 (GMSH MSH v4), #246 (`scuff-integrate` `.SRFlux` `DataColumn 0`), #245 (`--TransFile` in `scuff-scatter` & `scuff-ldos`), #217 (`LATTICE` in `scuff-neq` + periodic `libscuff`/`libTriInt` fixes) |
 | **Partially addressed in our fork** | #22 (PFT unit tests), #18 (const-correctness), #141 (`scuff-tmatrix` factor/units) |
-| **Reproduced / Confirmed still present** | #232, #231, #217, #117, #236/#211/#145, #190, #98, #47 |
+| **Reproduced / Confirmed still present** | #232, #231, #117, #236/#211/#145, #190, #98, #47 |
 | **Not yet tested (nontrivial / needs full repro)** | #247, #243, #237/#229/#180, #234, #218, #208, #171, #155, #144, #139, #130, #120, #115, #96, #82, #64, #58, #57, #54, #29, #24 |
 | **Open functionality gaps** | #173, #143, #44/#38 |
 
@@ -43,7 +43,23 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 - **Verification:** On the `Sphere_138.msh` repro, `Sphere1` PAbs = `6.972421e-05` and `Sphere2` PAbs = `6.960576e-05` now match the no-`--TransFile` baseline to all printed digits for both `Default` and `1.0`. Automated CTest regression added in `tests/TestTransFile.py` (`TransFile`).
 - **Separate pre-existing findings uncovered during investigation (not changed here to avoid disturbing `tests/Mie`):**
   - `SCUFF_EMTPFTI_EHDERIVATIVES2` (`libs/libscuff/EMTPFT.cc:336-364`, default EMTPFT method) leaves `Args->XTorque` at `{0,0,0}` (mismatching `ExtinctionPFTIntegrand`'s `G->Surfaces[ns]->Origin` under translations), leaves `PFT_XTORQUE2..PFT_ZTORQUE2` and index `16` uninitialized, and zeroes reverse-pair torques `11..15` (so `EMTPFT` torques break translation invariance and two-body symmetry, though `DSIPFT` torques are clean; `tests/Mie/reference/LossySphere_327.EMTPFT` currently bakes in method-1 `Tz`).
-  - `ComputeFIBBIData` triggers UBSan (`load of value ..., which is not a valid value for type 'bool'`) at `libs/libscuff/GCMatrixElements.cc:120`.
+  - `ComputeFIBBIData` triggered UBSan (`load of value ..., which is not a valid value for type 'bool'`) at `libs/libscuff/GCMatrixElements.cc:120` — **fixed** by initializing `Data->DeSingularize = false` in `ComputeFIBBIData`.
+
+### #217 — Segfault when using `LATTICE` option in `scuff-neq`
+- **Link:** <https://github.com/HomerReid/scuff-em/issues/217>
+- **Summary:** Running `scuff-neq` on a `LATTICE` geometry without `--OmegaKBFile` segfaulted in `scuff::StampInNeighborBlock()` (`libs/libscuff/AssembleBEMMatrix.cc:82`) with `kBloch = 0x0` (and passing `--OmegaKBFile` upstream failed due to `!OmegaKBPoints==0` operator-precedence inversion, already fixed on `oc` in `5ce3a31f`).
+- **Root causes & fixes (2026-12-03):**
+  1. `RWGGeometry::AssembleBEMMatrixBlock` (`libs/libscuff/AssembleBEMMatrix.cc`) and `RWGGeometry::GetRFMatrix` (`libs/libscuff/GetFields.cc`) lacked the `LBasis != nullptr && kBloch == nullptr` null guard that `AssembleBEMMatrix` already had, dereferencing null `kBloch`. Added clean `ErrExit` guards.
+  2. `applications/scuff-neq/WriteFlux.cc` stamped lower off-diagonal BEM blocks with `M->InsertBlockTranspose(...)`, which is invalid for periodic geometries at nonzero `kBloch` (breaking reciprocity by >3×). Now allocates and assembles `ULower` `(nsp, ns)` explicitly when `kBloch != 0`.
+  3. `GetSRFluxTrace` / `GetDSIPFTTrace` (`libs/libscuff/DSIPFT.cc`, `PFTOptions.h`, `GetPFT.cc`) ignored `kBloch` and hardcoded `G->GetRFMatrix(Omega, nullptr, ...)` (crashing with null `kBloch` on periodic geometries); plumbed `kBloch` through with `MinuskBloch = true` (matching `GetFields`/`GetDyadicGFs`) and set `PFTOpts->kBloch` in `WriteFlux.cc`.
+  4. `GetOPFT` (`libs/libscuff/OPFT.cc`) omitted periodic straddler cross-overlaps recorded in `RWGSurface::PhasedBFCs`; added Bloch-phased unit-cell panel integration when `G->LBasis && S->TotalStraddlers > 0`.
+  5. `GetEMTPFTMatrix` (`libs/libscuff/EMTPFT.cc`) uses the free-space kernel and does not support periodic geometries; added a clean `ErrExit` guard and switched `scuff-neq`'s default PFT method for `LATTICE` geometries from `--EMTPFT` to `--OPFT`.
+  6. Wired Brillouin-zone integration (`InitBZIArgs` / `GetBZIntegral`) into `scuff-neq` when `--Omega`/`--OmegaFile` is used on `LATTICE` geometries without `--OmegaKBFile` (writing BZ-integrated output without `kBloch` columns plus `.byOmegakBloch` samples), fixed `--OmegaKBFile` to accept 2-column `(Omega, kx)` files for 1D lattices (and fixed the `--OmegaKBPoints` typo in error messages), and replaced `mallocEC(sizeof(*SNEQD))` with `std::make_unique<SNEQData>()` RAII.
+  7. Fixed three bugs uncovered while verifying periodic examples under ASan + UBSan + LSan:
+     - `libs/libTriInt/BZIntegration.cc`: restored four `HMatrix *RLBasis = Args->RLBasis;` lines accidentally replaced by default-null `std::unique_ptr<HMatrix> RLBasis;` in `1d031172`.
+     - `libs/libscuff/GBarAccelerator.cc`: replaced fixed `double RhoPoints[1000]` stack buffer in the 1D path with `std::vector<double>` (preventing stack buffer overflow on 1D periodic `SiliconBeams`).
+     - `libs/libscuff/PBCSetup.cc`: freed leaked temporary arrays `NewVertices`, `NewEdges`, `NewPanels` in `RWGSurface::AddStraddlers`.
+- **Verification:** Verified under ASan + UBSan (`build-asan/`) on 2D periodic finite-thickness lossy slabs (OPFT and gap `SRFlux * A_cell` match exact analytical multilayer Fresnel / Polder–van Hove formula and satisfy reciprocity, `k <-> -k` symmetry, and lateral momentum signs) and 1D periodic lossy beams (`examples/SiliconBeams` + 8-panel beams), both with `--OmegaKBFile` and with BZ integration (`--Omega`). Added C++ unit tests (`Geometry`: `TestPeriodicNullKBlochGuards`, `TestBZIntegration`) and CTest regression `tests/TestPeriodicNEQ.py` (`PeriodicNEQ`).
 
 ---
 
@@ -62,11 +78,6 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 - **Summary:** `scuff-rf` `FieldPatterns` fails because `MakeMeshPlot()` is called with `PPOptions` in the `TransFile` argument slot.
 - **Observed on `oc`:** **CONFIRMED IN SOURCE** at `applications/scuff-rf/OutputModules.cc:279-280`:
   `MakeMeshPlot(RFFluxMDF, (void *)Data, FVMesh, PPOptions, OutFileName);` (missing `TransFile` argument before `PPOptions`).
-
-### #217 — Segfault when using `LATTICE` option in `scuff-neq`
-- **Link:** <https://github.com/HomerReid/scuff-em/issues/217>
-- **Summary:** `scuff-neq` segfaults in `scuff::StampInNeighborBlock()` (`AssembleBEMMatrix.cc:82`) with `kBloch=0x0` when `LATTICE` is used without BZ integration.
-- **Observed on `oc`:** **CONFIRMED IN SOURCE** at `libs/libscuff/AssembleBEMMatrix.cc:82` (`cdouble BPF=exp( II*(kBloch[0]*L[0] + kBloch[1]*L[1]) );` dereferences `kBloch` without null check) called from `applications/scuff-neq/WriteFlux.cc:244`.
 
 ### #190 — `scuff-rf` `EdgeFedAntenna` port file rejects `POSITIVE` keyword
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/190>
@@ -101,6 +112,7 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/218>
 - **Summary:** Stack buffer overflow (`*** stack smashing detected ***`) in `scuff-scatter` for an infinitely extended cylindrical fiber (1D periodic in x) when mesh is refined for wavelengths 0.2–2 um.
 - **Repro info:** 1D periodic cylinder with fine mesh in `scuff-scatter`, run under ASan (`build-asan/`) to pinpoint the fixed-size stack buffer.
+- **Note (2026-12-03):** The fixed-size `double RhoPoints[1000]` stack buffer overflow in the 1D path of `CreateGBarAccelerator` (`libs/libscuff/GBarAccelerator.cc`) was replaced with `std::vector<double>` during the #217 fix; likely the same root cause — verify with a dense 1D periodic cylinder mesh in `scuff-scatter` before marking #218 closed.
 
 ### #208 — Problem with `TransFile` option in `scuff-cas3D`
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/208>
