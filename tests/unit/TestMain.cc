@@ -259,6 +259,127 @@ void TestHMatrixTextIO()
   std::remove(TestFile);
 }
 
+void TestHMatrixSVDAndWorkspaces()
+{
+  /* 1. Singular-values-only SVD (U == nullptr, VT == nullptr): previously
+     passed LDU = 0 / LDVT = 0 to LAPACK dgesvd_/zgesvd_, failing with
+     INFO = -9/-11. */
+  {
+    HMatrix MR(4, 3, LHM_REAL);
+    MR.Zero();
+    MR.SetEntry(0, 0, 5.0);
+    MR.SetEntry(1, 1, 3.0);
+    MR.SetEntry(2, 2, 1.5);
+    auto SigmaR = MR.SVD();
+    CHECK(SigmaR->N == 3);
+    CHECK(std::abs(SigmaR->GetEntryD(0) - 5.0) < 1.0e-12);
+    CHECK(std::abs(SigmaR->GetEntryD(1) - 3.0) < 1.0e-12);
+    CHECK(std::abs(SigmaR->GetEntryD(2) - 1.5) < 1.0e-12);
+
+    HMatrix MC(3, 5, LHM_COMPLEX);
+    MC.Zero();
+    MC.SetEntry(0, 0, cdouble(3.0, 4.0));   /* |.| = 5.0 */
+    MC.SetEntry(1, 1, cdouble(0.0, -2.5));  /* |.| = 2.5 */
+    MC.SetEntry(2, 2, cdouble(-0.6, 0.8));  /* |.| = 1.0 */
+    auto SigmaC = MC.SVD();
+    CHECK(SigmaC->N == 3);
+    CHECK(std::abs(SigmaC->GetEntryD(0) - 5.0) < 1.0e-12);
+    CHECK(std::abs(SigmaC->GetEntryD(1) - 2.5) < 1.0e-12);
+    CHECK(std::abs(SigmaC->GetEntryD(2) - 1.0) < 1.0e-12);
+  }
+
+  /* 2. Complex reduced SVD (U and VT): previously passed LWORK = 2 * zwork
+     to zgesvd_ while allocating only zwork cdoubles.  Check reconstruction
+     ||A - U * diag(Sigma) * VT|| and unitarity U^H U = I, VT VT^H = I. */
+  {
+    constexpr int NR = 8;
+    constexpr int NC = 5;
+    HMatrix AOrig(NR, NC, LHM_COMPLEX);
+    for (int r = 0; r < NR; r++)
+     for (int c = 0; c < NC; c++)
+      AOrig.SetEntry(r, c, cdouble(0.3 * (r + 1) - 0.5 * (c + 1),
+                                   0.2 * (r + 2) * (c + 1) - 1.1));
+
+    HMatrix A(NR, NC, LHM_COMPLEX);
+    A.Copy(&AOrig);
+    HMatrix U(NR, NC, LHM_COMPLEX);
+    HMatrix VT(NC, NC, LHM_COMPLEX);
+    auto Sigma = A.SVD(U, VT);
+    CHECK(Sigma->N == NC);
+
+    double MaxRecErr = 0.0;
+    for (int r = 0; r < NR; r++)
+     for (int c = 0; c < NC; c++)
+      { cdouble Val = 0.0;
+        for (int k = 0; k < NC; k++)
+         Val += U.GetEntry(r, k) * Sigma->GetEntryD(k) * VT.GetEntry(k, c);
+        MaxRecErr = std::fmax(MaxRecErr, std::abs(Val - AOrig.GetEntry(r, c)));
+      }
+    CHECK(MaxRecErr < 1.0e-11);
+
+    double MaxOrthoErr = 0.0;
+    for (int i = 0; i < NC; i++)
+     for (int j = 0; j < NC; j++)
+      { cdouble UDot = 0.0;
+        cdouble VDot = 0.0;
+        for (int r = 0; r < NR; r++)
+         UDot += std::conj(U.GetEntry(r, i)) * U.GetEntry(r, j);
+        for (int c = 0; c < NC; c++)
+         VDot += VT.GetEntry(i, c) * std::conj(VT.GetEntry(j, c));
+        const double Target = (i == j) ? 1.0 : 0.0;
+        MaxOrthoErr = std::fmax(MaxOrthoErr, std::abs(UDot - Target));
+        MaxOrthoErr = std::fmax(MaxOrthoErr, std::abs(VDot - Target));
+      }
+    CHECK(MaxOrthoErr < 1.0e-11);
+  }
+
+  /* 3. Cross-method workspace reuse on a single complex HMatrix (double-unit
+     GetNorm/GetRCond followed by cdouble-unit LUInvert and tall QR). */
+  {
+    constexpr int N = 6;
+    HMatrix AOrig(N, N, LHM_COMPLEX);
+    for (int r = 0; r < N; r++)
+     for (int c = 0; c < N; c++)
+      AOrig.SetEntry(r, c, cdouble((r == c ? 5.0 : 0.1 * (r - c)),
+                                   0.05 * (r + c + 1)));
+
+    HMatrix A(N, N, LHM_COMPLEX);
+    A.Copy(&AOrig);
+    const double Norm = A.GetNorm(true);
+    CHECK(Norm > 0.0);
+    CHECK(A.LUFactorize() == 0);
+    const double RCond = A.GetRCond(Norm, true);
+    CHECK(RCond > 0.0 && RCond <= 1.0);
+    CHECK(A.LUInvert() == 0);
+
+    HMatrix Prod(N, N, LHM_COMPLEX);
+    AOrig.Multiply(&A, &Prod);
+    double MaxInvErr = 0.0;
+    for (int r = 0; r < N; r++)
+     for (int c = 0; c < N; c++)
+      MaxInvErr = std::fmax(MaxInvErr,
+                            std::abs(Prod.GetEntry(r, c) - (r == c ? 1.0 : 0.0)));
+    CHECK(MaxInvErr < 1.0e-12);
+
+    /* Tall complex QR (NR > NC) exercising zunmqr_ workspace query. */
+    HMatrix Tall(12, 2, LHM_COMPLEX);
+    for (int r = 0; r < 12; r++)
+     for (int c = 0; c < 2; c++)
+      Tall.SetEntry(r, c, cdouble(r + 1.0, (c + 1.0) * 0.5 - r * 0.1));
+    HMatrix Q(12, 12, LHM_COMPLEX);
+    HMatrix R(12, 2, LHM_COMPLEX);
+    CHECK(Tall.QR(Q, R) == 0);
+    HMatrix QRProd(12, 2, LHM_COMPLEX);
+    Q.Multiply(&R, &QRProd);
+    double MaxQRErr = 0.0;
+    for (int r = 0; r < 12; r++)
+     for (int c = 0; c < 2; c++)
+      MaxQRErr = std::fmax(MaxQRErr,
+                           std::abs(QRProd.GetEntry(r, c) - Tall.GetEntry(r, c)));
+    CHECK(MaxQRErr < 1.0e-11);
+  }
+}
+
 struct TestCase
 {
   const char *Name;
@@ -276,6 +397,7 @@ int main()
     {"tokenize", TestTokenize},
     {"hmatrix sort", TestHMatrixSort},
     {"hmatrix text IO", TestHMatrixTextIO},
+    {"hmatrix SVD and workspaces", TestHMatrixSVDAndWorkspaces},
   };
 
   for (const TestCase &Test : Tests)

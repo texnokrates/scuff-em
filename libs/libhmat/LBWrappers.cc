@@ -25,10 +25,12 @@
  * homer reid     -- 12/2009 -- 9/2012
  */
 
+#include <algorithm>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdarg.h>
 #include <math.h>
+#include <vector>
 
 #include <libhrutil.h>
 
@@ -37,6 +39,17 @@ extern "C" {
 }
 
 #include "libhmat.h"
+
+namespace {
+
+void EnsureWorkBytes(std::vector<std::byte> &work, int &lwork, size_t RequiredBytes)
+{
+  if (work.size() < RequiredBytes)
+   work.resize(RequiredBytes);
+  lwork = static_cast<int>(work.size() / sizeof(double));
+}
+
+} // namespace
 
 /***************************************************************/
 /* multiply matrix by B on the right to yield C                */
@@ -272,26 +285,19 @@ int HMatrix::LUInvert()
    {
      // workspace size query
      dgetri_(&NR, DM, &NR, ipiv, &dlworkOptimal, &MinusOne, &info);
-     lworkOptimal=(int)dlworkOptimal;
+     lworkOptimal = std::max(1, static_cast<int>(dlworkOptimal));
 
-     if (lworkOptimal > lwork)
- {
-        work.resize(lworkOptimal*sizeof(double));
-        lwork=lworkOptimal;
-      };
-     dwork=reinterpret_cast<double *>(work.data());
+     EnsureWorkBytes(work, lwork, static_cast<size_t>(lworkOptimal) * sizeof(double));
+     dwork = reinterpret_cast<double *>(work.data());
+     int dworkSize = static_cast<int>(work.size() / sizeof(double));
 
-     dgetri_(&NR, DM, &NR, ipiv, dwork, &lwork, &info);
+     dgetri_(&NR, DM, &NR, ipiv, dwork, &dworkSize, &info);
    }
   else if ( RealComplex==LHM_REAL && StorageType==LHM_SYMMETRIC )
    { 
-     lworkOptimal = NR;
-     if (lworkOptimal > lwork)
- {
-        work.resize(lworkOptimal*sizeof(double));
-        lwork=lworkOptimal;
-      };
-     dwork=reinterpret_cast<double *>(work.data());
+     lworkOptimal = std::max(1, NR);
+     EnsureWorkBytes(work, lwork, static_cast<size_t>(lworkOptimal) * sizeof(double));
+     dwork = reinterpret_cast<double *>(work.data());
 
      dsptri_("U", &NR, DM, ipiv, dwork, &info);
  
@@ -299,38 +305,27 @@ int HMatrix::LUInvert()
   else if ( RealComplex==LHM_COMPLEX && StorageType==LHM_NORMAL )
    { 
      zgetri_(&NR, ZM, &NR, ipiv, &zlworkOptimal, &MinusOne, &info);
-     lworkOptimal=(int) real(zlworkOptimal);
+     lworkOptimal = std::max(1, static_cast<int>(real(zlworkOptimal)));
 
-     if (lworkOptimal > lwork)
- {
-        work.resize(lworkOptimal*sizeof(cdouble));
-        lwork=lworkOptimal;
-      };
-     zwork=reinterpret_cast<cdouble *>(work.data());
+     EnsureWorkBytes(work, lwork, static_cast<size_t>(lworkOptimal) * sizeof(cdouble));
+     zwork = reinterpret_cast<cdouble *>(work.data());
+     int zworkSize = static_cast<int>(work.size() / sizeof(cdouble));
 
-     zgetri_(&NR, ZM, &NR, ipiv, zwork, &lwork, &info);
+     zgetri_(&NR, ZM, &NR, ipiv, zwork, &zworkSize, &info);
    }
   else if ( RealComplex==LHM_COMPLEX && StorageType==LHM_HERMITIAN )
    { 
-     lworkOptimal=NR;
-     if (lworkOptimal > lwork)
- {
-        work.resize(lworkOptimal*sizeof(cdouble));
-        lwork=lworkOptimal;
-      };
-     zwork=reinterpret_cast<cdouble *>(work.data());
+     lworkOptimal = std::max(1, NR);
+     EnsureWorkBytes(work, lwork, static_cast<size_t>(lworkOptimal) * sizeof(cdouble));
+     zwork = reinterpret_cast<cdouble *>(work.data());
  
      zhptri_("U", &NR, ZM, ipiv, zwork, &info);
    }
   else if ( RealComplex==LHM_COMPLEX && StorageType==LHM_SYMMETRIC )
    { 
-     lworkOptimal=NR;
-     if (lworkOptimal > lwork)
- {
-        work.resize(lworkOptimal*sizeof(cdouble));
-        lwork=lworkOptimal;
-      };
-     zwork=reinterpret_cast<cdouble *>(work.data());
+     lworkOptimal = std::max(1, NR);
+     EnsureWorkBytes(work, lwork, static_cast<size_t>(lworkOptimal) * sizeof(cdouble));
+     zwork = reinterpret_cast<cdouble *>(work.data());
  
      zsptri_("U", &NR, ZM, ipiv, zwork, &info);
    };
@@ -457,19 +452,21 @@ int HMatrix::QR(HMatrix &Q, HMatrix &R)
   if ( RealComplex==LHM_REAL )
    { 
      double *Tau=R.DM, *dwork=nullptr;
-     double dlworkOptimal;
-     int lworkOptimal;
+     double dlworkOptimal = 0.0;
+     double dormqrOptimal = 0.0;
+     int lworkOptimal = 0;
 
-     // workspace size query
+     // workspace size queries for both dgeqrf and dormqr
      dgeqrf_(&NR, &NC, R.DM, &NR, Tau, &dlworkOptimal, &MinusOne, &info);
-     lworkOptimal = (int) dlworkOptimal;
+     dormqr_("L", "N", &NR, &NR, &TauLength, R.DM, &NR, Tau, Q.DM, &NR,
+             &dormqrOptimal, &MinusOne, &info);
+     lworkOptimal = std::max({1, static_cast<int>(dlworkOptimal),
+                              static_cast<int>(dormqrOptimal)});
 
      // make sure our internally-stored workspace is large enough
      // to store TauLength + lworkOptimal doubles
-     if ( lwork < (TauLength+lworkOptimal) )
-      { work.resize((TauLength+lworkOptimal)*sizeof(double));
-        lwork=(TauLength+lworkOptimal);
-      };
+     EnsureWorkBytes(work, lwork,
+                     static_cast<size_t>(TauLength + lworkOptimal) * sizeof(double));
      Tau   = reinterpret_cast<double *>(work.data());
      dwork = Tau + TauLength;
 
@@ -484,19 +481,21 @@ int HMatrix::QR(HMatrix &Q, HMatrix &R)
   else //( RealComplex==LHM_COMPLEX
    { 
      cdouble *Tau=R.ZM, *zwork=nullptr;
-     cdouble zlworkOptimal;
-     int lworkOptimal;
+     cdouble zlworkOptimal = 0.0;
+     cdouble zunmqrOptimal = 0.0;
+     int lworkOptimal = 0;
 
-     // workspace size query
+     // workspace size queries for both zgeqrf and zunmqr
      zgeqrf_(&NR, &NC, R.ZM, &NR, Tau, &zlworkOptimal, &MinusOne, &info);
-     lworkOptimal = (int) real(zlworkOptimal);
+     zunmqr_("L", "N", &NR, &NR, &TauLength, R.ZM, &NR, Tau, Q.ZM, &NR,
+             &zunmqrOptimal, &MinusOne, &info);
+     lworkOptimal = std::max({1, static_cast<int>(real(zlworkOptimal)),
+                              static_cast<int>(real(zunmqrOptimal))});
 
      // make sure our internally-stored workspace is large enough
      // to store TauLength + lworkOptimal cdoubles
-     if ( lwork < (TauLength+lworkOptimal) )
-      { work.resize((TauLength+lworkOptimal)*sizeof(cdouble));
-        lwork=(TauLength+lworkOptimal);
-      };
+     EnsureWorkBytes(work, lwork,
+                     static_cast<size_t>(TauLength + lworkOptimal) * sizeof(cdouble));
 
      Tau   = reinterpret_cast<cdouble *>(work.data());
      zwork = Tau + TauLength;
@@ -549,11 +548,9 @@ void HMatrix::EigCore(HVector *Lambda, HMatrix *U)
      dsyevr_(jobz, "A", "U", &NR, DM, &NR, &ddum1, &ddum2, &idum1, &idum2, &AbsTol, &idum3,
              Lambda->DV, U ? U->DM : nullptr, &NR, isuppz.get(), &dlworkOptimal, &MinusOne,
              &liworkOptimal, &MinusOne, &info);
-     lworkOptimal = (int)dlworkOptimal;
-     if (lworkOptimal > lwork)
-      { work.resize(lworkOptimal*sizeof(double));
-        lwork=lworkOptimal;
-      };
+     lworkOptimal = std::max(1, static_cast<int>(dlworkOptimal));
+     EnsureWorkBytes(work, lwork, static_cast<size_t>(lworkOptimal) * sizeof(double));
+     int dworkSize = static_cast<int>(work.size() / sizeof(double));
      if (liworkOptimal > liwork)
       { iwork.resize(liworkOptimal);
         liwork=liworkOptimal;
@@ -563,7 +560,7 @@ void HMatrix::EigCore(HVector *Lambda, HMatrix *U)
      /*--------------------------------------------------------------*/
      /*--------------------------------------------------------------*/
      dsyevr_(jobz, "A", "U", &NR, DM, &NR, &ddum1, &ddum2, &idum1, &idum2, &AbsTol, &idum3,
-             Lambda->DV, U ? U->DM : nullptr, &NR, isuppz.get(), reinterpret_cast<double *>(work.data()), &lwork,
+             Lambda->DV, U ? U->DM : nullptr, &NR, isuppz.get(), reinterpret_cast<double *>(work.data()), &dworkSize,
              iwork.data(), &liwork, &info);
    }
   else if ( RealComplex==LHM_REAL && StorageType==LHM_SYMMETRIC )
@@ -576,23 +573,21 @@ void HMatrix::EigCore(HVector *Lambda, HMatrix *U)
      /*- query optimal workspace sizes and (re)allocate internally-  */
      /*- stored workspaces as necessary                              */
      /*--------------------------------------------------------------*/
-     cdouble zlworkOptimal;
-     double dlrworkOptimal;
+     cdouble zlworkOptimal = 0.0;
+     double dlrworkOptimal = 0.0;
      zheevr_(jobz, "A", "U", &NR, ZM, &NR, &ddum1, &ddum2, &idum1, &idum2,
              &AbsTol, &idum3, Lambda->DV, U ? U->ZM : nullptr, &NR, isuppz.get(),
              &zlworkOptimal, &MinusOne, &dlrworkOptimal, &MinusOne,
              &liworkOptimal, &MinusOne, &info);
 
-     int workSize  = (int)real(zlworkOptimal);
-     int rworkSize = (int)dlrworkOptimal;
-     lworkOptimal = 2*workSize + rworkSize;
-     if (lworkOptimal > lwork)
-      { work.resize(lworkOptimal*sizeof(double));
-        lwork=lworkOptimal;
-      };
+     int workSize  = std::max(1, static_cast<int>(real(zlworkOptimal)));
+     int rworkSize = std::max(1, static_cast<int>(dlrworkOptimal));
+     EnsureWorkBytes(work, lwork,
+                     static_cast<size_t>(workSize) * sizeof(cdouble)
+                     + static_cast<size_t>(rworkSize) * sizeof(double));
 
      cdouble *zwork = reinterpret_cast<cdouble *>(work.data());
-     double *rwork = (double *)(zwork + workSize);
+     double *rwork = reinterpret_cast<double *>(zwork + workSize);
 
      if (liworkOptimal > liwork)
       { iwork.resize(liworkOptimal);
@@ -603,7 +598,7 @@ void HMatrix::EigCore(HVector *Lambda, HMatrix *U)
      /*--------------------------------------------------------------*/
      /*--------------------------------------------------------------*/
      zheevr_(jobz, "A", "U", &NR, ZM, &NR, &ddum1, &ddum2, &idum1, &idum2, &AbsTol, &idum3,
-             Lambda->DV, U ? U->ZM : nullptr, &NR, isuppz.get(), reinterpret_cast<cdouble *>(work.data()), &workSize,
+             Lambda->DV, U ? U->ZM : nullptr, &NR, isuppz.get(), zwork, &workSize,
              rwork, &rworkSize, iwork.data(), &liwork, &info);
 
    }
@@ -683,17 +678,15 @@ void HMatrix::NSEigCore(HVector *Lambda, HMatrix *U)
      dgeev_(jobvl, jobvr, &NR, DM, &NR, wr, wi, nullptr, &NR, 
             U ? U->DM : nullptr, &NR, &dlworkOptimal, &MinusOne, &info);
 
-     lworkOptimal = (int)dlworkOptimal;
-     if (lworkOptimal > lwork)
-      { work.resize(lworkOptimal*sizeof(double));
-        lwork=lworkOptimal;
-      };
+     lworkOptimal = std::max(1, static_cast<int>(dlworkOptimal));
+     EnsureWorkBytes(work, lwork, static_cast<size_t>(lworkOptimal) * sizeof(double));
+     int dworkSize = static_cast<int>(work.size() / sizeof(double));
 
      /*--------------------------------------------------------------*/
      /*--------------------------------------------------------------*/
      /*--------------------------------------------------------------*/
      dgeev_(jobvl, jobvr, &NR, DM, &NR, wr, wi, nullptr, &NR, 
-            U ? U->DM : nullptr, &NR, reinterpret_cast<double *>(work.data()), &lwork, &info);
+            U ? U->DM : nullptr, &NR, reinterpret_cast<double *>(work.data()), &dworkSize, &info);
 
      /*--------------------------------------------------------------*/
      /*--------------------------------------------------------------*/
@@ -796,7 +789,7 @@ void HMatrix::SVDCore(HVector *Sigma, HMatrix *U, HMatrix *VT)
    jobu[0]='S';
   else
    ErrExit("wrong-size U matrix (%ix%i) passed to SVD",U->NR,U->NC);
-  int LDU = U ? U->NR : 0;
+  int LDU = U ? std::max(1, U->NR) : 1;
 
   char jobvt[2]="";
   if ( VT==nullptr )
@@ -807,35 +800,33 @@ void HMatrix::SVDCore(HVector *Sigma, HMatrix *U, HMatrix *VT)
    jobvt[0]='S';
   else
    ErrExit("wrong-size VT matrix (%ix%i) passed to SVD",VT->NR,VT->NC);
-  int LDVT = VT ? VT->NR : 0;
+  int LDVT = VT ? std::max(1, VT->NR) : 1;
 
   /***************************************************************/
   /***************************************************************/
   /***************************************************************/
-  int lworkOptimal, info, MinusOne=-1;
+  int lworkOptimal = 0, info = 0, MinusOne = -1;
   if (RealComplex==LHM_REAL)
    { 
      /*--------------------------------------------------------------*/
      /*- query optimal workspace sizes and (re)allocate internally-  */
      /*- stored workspaces as necessary                              */
      /*--------------------------------------------------------------*/
-     double dlworkOptimal;
+     double dlworkOptimal = 0.0;
      dgesvd_(jobu, jobvt, &NR, &NC, DM, &NR, Sigma->DV,
              U ? U->DM : nullptr, &LDU, VT ? VT->DM : nullptr, &LDVT,
              &dlworkOptimal, &MinusOne, &info);
 
-     lworkOptimal = (int)dlworkOptimal;
-     if (lworkOptimal > lwork)
-      { work.resize(lworkOptimal*sizeof(double));
-        lwork=lworkOptimal;
-      };
+     lworkOptimal = std::max(1, static_cast<int>(dlworkOptimal));
+     EnsureWorkBytes(work, lwork, static_cast<size_t>(lworkOptimal) * sizeof(double));
+     int dworkSize = static_cast<int>(work.size() / sizeof(double));
 
      /*--------------------------------------------------------------*/
      /*--------------------------------------------------------------*/
      /*--------------------------------------------------------------*/
      dgesvd_(jobu, jobvt, &NR, &NC, DM, &NR, Sigma->DV,
              U ? U->DM : nullptr, &LDU, VT ? VT->DM : nullptr, &LDVT,
-             reinterpret_cast<double *>(work.data()), &lwork, &info);
+             reinterpret_cast<double *>(work.data()), &dworkSize, &info);
    }
   else // (RealComplex==LHM_COMPLEX)
    {
@@ -843,25 +834,22 @@ void HMatrix::SVDCore(HVector *Sigma, HMatrix *U, HMatrix *VT)
      /*- query optimal workspace sizes and (re)allocate internally-  */
      /*- stored workspaces as necessary                              */
      /*--------------------------------------------------------------*/
-     double *rwork = new double[5*NRCMin];
-     cdouble zlworkOptimal;
+     std::vector<double> rwork(static_cast<size_t>(std::max(1, 5 * NRCMin)));
+     cdouble zlworkOptimal = 0.0;
      zgesvd_(jobu, jobvt, &NR, &NC, ZM, &NR, Sigma->DV, 
              U ? U->ZM : nullptr, &LDU, VT ? VT->ZM : nullptr, &LDVT, 
-             &zlworkOptimal, &MinusOne, rwork, &info);
+             &zlworkOptimal, &MinusOne, rwork.data(), &info);
 
-     lworkOptimal = 2*(int)(real(zlworkOptimal));
-     if (lworkOptimal > lwork)
-      { work.resize(lworkOptimal*sizeof(double));
-        lwork=lworkOptimal;
-      };
+     lworkOptimal = std::max(1, static_cast<int>(real(zlworkOptimal)));
+     EnsureWorkBytes(work, lwork, static_cast<size_t>(lworkOptimal) * sizeof(cdouble));
+     int zworkSize = static_cast<int>(work.size() / sizeof(cdouble));
 
      /*--------------------------------------------------------------*/
      /*--------------------------------------------------------------*/
      /*--------------------------------------------------------------*/
      zgesvd_(jobu, jobvt, &NR, &NC, ZM, &NR, Sigma->DV, 
              U ? U->ZM : nullptr, &LDU, VT ? VT->ZM : nullptr, &LDVT,
-             reinterpret_cast<cdouble *>(work.data()), &lwork, rwork, &info);
-     delete[] rwork;
+             reinterpret_cast<cdouble *>(work.data()), &zworkSize, rwork.data(), &info);
 
    };
 }
@@ -919,10 +907,7 @@ double HMatrix::GetNorm(bool UseInfinityNorm)
      /*- (re)allocate internally--stored workspaces as necessary     */
      /*--------------------------------------------------------------*/
      int lworkOptimal = UseInfinityNorm ? NR : 0;
-     if (lworkOptimal > lwork)
-      { work.resize(lworkOptimal*sizeof(double));
-        lwork=lworkOptimal;
-      };
+     EnsureWorkBytes(work, lwork, static_cast<size_t>(lworkOptimal) * sizeof(double));
 
      double *rwork=reinterpret_cast<double *>(work.data());
      return dlange_(Norm, &NR, &NC, DM, &NR, rwork);
@@ -933,10 +918,7 @@ double HMatrix::GetNorm(bool UseInfinityNorm)
      /*- (re)allocate internally--stored workspaces as necessary     */
      /*--------------------------------------------------------------*/
      int lworkOptimal = UseInfinityNorm ? NR : 0;
-     if (lworkOptimal > lwork)
-      { work.resize(lworkOptimal*sizeof(double));
-        lwork=lworkOptimal;
-      };
+     EnsureWorkBytes(work, lwork, static_cast<size_t>(lworkOptimal) * sizeof(double));
      double *rwork  = reinterpret_cast<double *>(work.data());
      return zlange_(Norm, &NR, &NC, ZM, &NR, rwork);
    };
@@ -951,7 +933,7 @@ double HMatrix::GetNorm(bool UseInfinityNorm)
 double HMatrix::GetRCond(double ANorm, bool UseInfinityNorm)
 {
   char *Norm = const_cast<char *> (UseInfinityNorm ? "I" : "1");
-  double RCond;
+  double RCond = 0.0;
 
   /***************************************************************/
   /***************************************************************/
@@ -961,11 +943,7 @@ double HMatrix::GetRCond(double ANorm, bool UseInfinityNorm)
      /*--------------------------------------------------------------*/
      /*- (re)allocate internally--stored workspaces as necessary     */
      /*--------------------------------------------------------------*/
-     int lworkOptimal = 4*NR;
-     if (lworkOptimal > lwork)
-      { work.resize(lworkOptimal*sizeof(double));
-        lwork=lworkOptimal;
-      };
+     EnsureWorkBytes(work, lwork, static_cast<size_t>(4 * NR) * sizeof(double));
      int iworkOptimal = NR;
      if (iworkOptimal > liwork)
       { iwork.resize(iworkOptimal);
@@ -973,7 +951,7 @@ double HMatrix::GetRCond(double ANorm, bool UseInfinityNorm)
       };
 
      double *rwork=reinterpret_cast<double *>(work.data());
-     int info;
+     int info = 0;
      dgecon_(Norm, &NR, DM, &NR, &ANorm, &RCond, rwork, iwork.data(), &info);
    }
   else // (RealComplex==LHM_COMPLEX)
@@ -981,16 +959,14 @@ double HMatrix::GetRCond(double ANorm, bool UseInfinityNorm)
      /*--------------------------------------------------------------*/
      /*- (re)allocate internally--stored workspaces as necessary     */
      /*--------------------------------------------------------------*/
-     int lworkOptimal = 6*NR; // 2N doubles plus 2N cdoubles
-     if (lworkOptimal > lwork)
-      { work.resize(lworkOptimal*sizeof(double));
-        lwork=lworkOptimal;
-      };
-  
-     double *rwork  = reinterpret_cast<double *>(work.data());
-     double *work2  = rwork + 2*NR;
-     cdouble *zwork = (cdouble *)work2;
-     int info;
+     // 2N cdoubles plus 2N doubles
+     EnsureWorkBytes(work, lwork,
+                     static_cast<size_t>(2 * NR) * sizeof(cdouble)
+                     + static_cast<size_t>(2 * NR) * sizeof(double));
+
+     cdouble *zwork = reinterpret_cast<cdouble *>(work.data());
+     double *rwork  = reinterpret_cast<double *>(zwork + 2 * NR);
+     int info = 0;
      zgecon_(Norm, &NR, ZM, &NR, &ANorm, &RCond, zwork, rwork, &info);
 
    };

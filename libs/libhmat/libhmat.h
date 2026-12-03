@@ -436,13 +436,13 @@ class HMatrix
 
    // internally-stored workspaces that are automatically
    // allocated as necessary for various LAPACK routines.
-   // work is a single scratch buffer; routines that take multiple
+   // work is a single byte scratch buffer; routines that take multiple
    // scratch pointers (e.g. complex LAPACK routines with separate
    // zwork/rwork arguments) carve non-owning typed views out of it
    // at computed offsets -- that intra-buffer layout is deliberate.
-   // lwork tracks the buffer's size in units of the type the routine
-   // expects (doubles or cdoubles); iwork/liwork are the integer
-   // workspace equivalents.
+   // work.size() is the authoritative byte capacity; lwork mirrors
+   // work.size()/sizeof(double) for legacy inspection.  iwork/liwork
+   // are the integer workspace equivalents.
    std::vector<std::byte> work;
    int lwork;
    std::vector<int> iwork;
