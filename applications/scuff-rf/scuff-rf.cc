@@ -72,12 +72,15 @@ void ProcessFVMesh(RWGGeometry *G, HVector *KN, cdouble Omega,
 /***************************************************************/
 /***************************************************************/
 void HVConcat(HVector *V1, HVector *V2)
-{ 
+{
   if ( V1==nullptr || V2==nullptr || V2->N==0 ) return;
 
   int NewN=V1->N + V2->N;
-  V1->DV = (double *)realloc(V1->DV, NewN*sizeof(double));
-  memcpy(V1->DV + V1->N, V2->DV, (V2->N)*sizeof(double));
+  void *NewDV=realloc(V1->DV, static_cast<size_t>(NewN)*sizeof(double)); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+  if (NewDV==nullptr)
+   ErrExit("%s:%i: realloc failed", __FILE__, __LINE__);
+  V1->DV=static_cast<double *>(NewDV);
+  memcpy(V1->DV + V1->N, V2->DV, static_cast<size_t>(V2->N)*sizeof(double));
   V1->N=NewN;
 
 }
@@ -187,23 +190,6 @@ int main(int argc, char *argv[])
      fprintf(stderr,"RF ports plotted to file %s.ports.pp.\n",GetFileBase(G->GeoFileName));
      fprintf(stderr,"Thank you for your support.\n");
      return 0;   /* legacy exited with status 1 on this success path */
-   };
-
-
-  if (PlotPorts)
-   { 
-     fprintf(stderr,"--PlotPorts option was specified; plotting ports ONLY.\n");
-     for(int np=0; np<NumPorts; np++)
-      { fprintf(stderr," Port %2i, positive edge: %i edges (perimeter %e)\n", NumPorts, 
-                         Ports[np]->NumPEdges, Ports[np]->PPerimeter);
-        fprintf(stderr," Port %2i, negative edge: %i edges (perimeter %e)\n", NumPorts, 
-                         Ports[np]->NumMEdges, Ports[np]->MPerimeter);
-      };
-     
-     PlotPortsInGMSH(Ports, NumPorts, "%s.ports.pp", GetFileBase(G->GeoFileName));
-     fprintf(stderr,"RF ports plotted to file %s.ports.pp.\n",GetFileBase(G->GeoFileName));
-     fprintf(stderr,"Thank you for your support.\n");
-     exit(1);
    };
 
   /***************************************************************/ 
