@@ -10,7 +10,7 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 
 | Status | Issues |
 |---|---|
-| **Fixed in our fork** | #250/#184 (GMSH MSH v4), #246 (`scuff-integrate` `.SRFlux` `DataColumn 0`), #245 (`--TransFile` in `scuff-scatter` & `scuff-ldos`), #217 (`LATTICE` in `scuff-neq` + periodic `libscuff`/`libTriInt` fixes) |
+| **Fixed in our fork** | #250/#184 (GMSH MSH v4), #246 (`scuff-integrate` `.SRFlux` `DataColumn 0`), #245 (`--TransFile` in `scuff-scatter` & `scuff-ldos`), #217 (`LATTICE` in `scuff-neq` + periodic `libscuff`/`libTriInt` fixes), #231 (`scuff-rf` `--FVMesh`) |
 | **Partially addressed in our fork** | #22 (PFT unit tests), #18 (const-correctness), #141 (`scuff-tmatrix` factor/units) |
 | **Reproduced / Confirmed still present** | #232, #231, #117, #236/#211/#145, #190, #98, #47 |
 | **Not yet tested (nontrivial / needs full repro)** | #247, #243, #237/#229/#180, #234, #218, #208, #171, #155, #144, #139, #130, #120, #115, #96, #82, #64, #58, #57, #54, #29, #24 |
@@ -75,9 +75,13 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 
 ### #231 — `YagiUdaAntenna` example fails with `error: could not open file View.Light = 0; View.Visible = 0;`
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/231>
-- **Summary:** `scuff-rf` `FieldPatterns` fails because `MakeMeshPlot()` is called with `PPOptions` in the `TransFile` argument slot.
-- **Observed on `oc`:** **CONFIRMED IN SOURCE** at `applications/scuff-rf/OutputModules.cc:279-280`:
-  `MakeMeshPlot(RFFluxMDF, (void *)Data, FVMesh, PPOptions, OutFileName);` (missing `TransFile` argument before `PPOptions`).
+- **Summary:** `scuff-rf` `FieldPatterns` (`--FVMesh`) failed because `MakeMeshPlot()` was called with `PPOptions` in the `TransFile` argument slot (`applications/scuff-rf/OutputModules.cc:279`: `MakeMeshPlot(RFFluxMDF, (void *)Data, FVMesh, PPOptions, OutFileName);`), so `ReadTransFile()` tried to open the literal GMSH option string as a transformation file. The issue reporter's follow-on failure (warning `Mesh data function returned wrong-size DataMatrix` + segfault) had two further root causes.
+- **Root causes & fixes (2026-12-03):**
+  1. `applications/scuff-rf/OutputModules.cc`: `ProcessFVMesh` passed `PPOptions` in the `TransFile` slot of the free `MakeMeshPlot(MDFunc, UserData, MeshFile, TransFile, OutFileBase, PPOptions, UseCentroids)`; now passes `TransFile=nullptr` and `FileBase` as `CallerFileBase` (MakeMeshPlot appends `.<MeshFileBase>` itself, so outputs are the documented `<FileBase>.<FVMeshBase>.pp` instead of a doubled mesh name).
+  2. The `RFFluxMDF` mesh-data function read the number of evaluation points as `XMatrix->NR` (=3) although the documented `MakeMeshPlot` convention (`libs/libscuff/Visualize.cc`) is a 3×NX matrix with points in columns (as `RFFieldsMDF` in `libs/libscuffSolver/OutputModules.cc` correctly does); the resulting 3-row `DataMatrix` tripped the "wrong-size DataMatrix" check.
+  3. The free `MakeMeshPlot` (`libs/libscuff/Visualize.cc`) dereferenced the null result of a failed per-transform plot (`I->N`), producing the reported segfault; now returns null gracefully. Also replaced the fixed 100-char `snprintf` file-base buffers with `std::string` (they silently truncated long mesh/transform names) and the fixed `char ndBuffer[10]` default column name (truncation for nd >= 8 digits).
+  4. ASan during the verification run additionally exposed a pre-existing heap-buffer-overflow in the `scuff-rf` frequency sweep loop (`applications/scuff-rf/scuff-rf.cc`): the increment clause `Freq=FreqList->GetEntryD(++nf)` read one entry past the end of the frequency vector on the final iteration (and the loop dereferenced a null `FreqList` when no frequencies or `--portcurrentfile` were given). The loop is now a plain indexed sweep guarded on `FreqList`.
+- **Verification:** The upstream `examples/YagiUdaAntennas` `RunScript.FieldPatterns` scenario (DipoleAntenna, YUAntenna_N2, YUAntenna_N4 with `--FVMesh Hemisphere.msh`) now runs to completion under ASan + UBSan, writing the documented `*.Hemisphere.pp` files with all six data views (`Ex`, `Ey`, `Ez`, `|E|`, `|H|`, radial Poynting flux) and the PPOptions header; the only sanitizer findings remaining at exit are the long-standing by-design global-cache leaks (FIPPICache, port list). Added CTest regression `tests/TestScuffRF.py` (`ScuffRF`), which also covers the `--ZParameters` frequency sweep.
 
 ### #190 — `scuff-rf` `EdgeFedAntenna` port file rejects `POSITIVE` keyword
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/190>
