@@ -11,6 +11,7 @@ Shared cross-session engineering notes for SCUFF-EM. Read the relevant note(s) b
 
 ## Integrations & Bug-Fix Notes
 
+- [`svd-eig-gauge-portability-audit-2026-12-03.md`](svd-eig-gauge-portability-audit-2026-12-03.md) — Audit of SVD/eigensolver basis-gauge portability (prompted by QPMS Issue 029), cross-check against upstream issues, and related `libBeyn`/`LBWrappers` defects.
 - [`upstream-issues-triage-2026-12-03.md`](upstream-issues-triage-2026-12-03.md) — Triage of open issues from `HomerReid/scuff-em` (excluding installation issues): bug/gap summaries, repro info, already-fixed status on `oc`, and live reproduction results.
 - [`qpms-integration-assessment-2026-11-07.md`](qpms-integration-assessment-2026-11-07.md) — Design assessment for embedding `libscuff` into QPMS (`scatspec`, hybrid VSWF+BEM `T`/`X`/`M`/`B` operators, API requirements).
 - [`scuffem-bugreport-fixes-2026-11-08.md`](scuffem-bugreport-fixes-2026-11-08.md) — Fixes from QPMS integration testing (relative vertex-weld tolerance, `--Omega` unit docs, `SetErrExitHandler()`, `.TMatrix` precision, single-row `MatProp` tables).
