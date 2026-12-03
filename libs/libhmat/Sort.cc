@@ -76,8 +76,9 @@ RowSorter::RowSorter(HMatrix *_M, ivec _SortColumns, cvec _SortType): M(_M), Sor
 
 bool RowSorter::operator() (int nri, int nrj)
 {
-  for (unsigned nnc=0, nc=SortColumns[0]; nnc<SortColumns.size(); nc=SortColumns[++nnc])
-   { cdouble zvi = M->GetEntry(nri, nc), zvj = M->GetEntry(nrj, nc);
+  for (unsigned nnc=0; nnc<SortColumns.size(); nnc++)
+   { unsigned nc=SortColumns[nnc];
+     cdouble zvi = M->GetEntry(nri, nc), zvj = M->GetEntry(nrj, nc);
      if (zvi==zvj) continue;
      char c = tolower(SortType[nnc]);
      bool Descending = ( c == SortType[nnc] );
@@ -87,7 +88,11 @@ bool RowSorter::operator() (int nri, int nrj)
                    );
      return Lesser ^ Descending;
    }
-  return true;
+
+  /* rows with identical sort keys are equivalent: strict weak ordering
+     requires comp(a,b)==false both ways, otherwise std::sort exhibits
+     undefined behavior (its unguarded insertion step runs off the array) */
+  return false;
 }
 
 /***************************************************************/
