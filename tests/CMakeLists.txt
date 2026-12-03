@@ -181,6 +181,20 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/examples/YagiUdaAntennas"
     )
     set_tests_properties(ScuffRF PROPERTIES TIMEOUT 300)
+
+    # Regression test for scuff-rf port files in the documented
+    # POSITIVE/NEGATIVE syntax, including point/multi-surface terminals,
+    # missing negative terminals, and the --Moments Z-matrix corruption
+    # (upstream issue #190).
+    add_test(NAME ScuffRF190
+      COMMAND "${CMAKE_COMMAND}" -E env
+        "OMP_NUM_THREADS=2"
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/TestScuffRF190.py"
+        "$<TARGET_FILE:scuff-rf>"
+        "${PROJECT_SOURCE_DIR}/examples/MicrostripDevices"
+    )
+    set_tests_properties(ScuffRF190 PROPERTIES TIMEOUT 300)
   endif()
 endif()
 
