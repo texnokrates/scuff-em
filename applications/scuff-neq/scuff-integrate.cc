@@ -86,11 +86,11 @@ double GetThetaFactor(double Omega, double T)
 /***************************************************************/
 using IntegrandData = struct IntegrandData
 {
-  Interp1D *I1D;
-  double Temperature;
-  double TEnvironment;
-  double PreFactor;
-  FILE *LogFile;
+  std::unique_ptr<Interp1D> I1D;
+  double Temperature=-1.0;
+  double TEnvironment=-1.0;
+  double PreFactor=0.0;
+  FILE *LogFile=nullptr;
 
 };
 
@@ -100,7 +100,7 @@ int Integrand(unsigned ndim, const double *x, void *UserData,
   (void )ndim; // unused
 
   IntegrandData *Data = (IntegrandData *)UserData;
-  Interp1D *I1D       = Data->I1D;
+  Interp1D *I1D       = Data->I1D.get();
   double Temperature  = Data->Temperature;
   double TEnvironment = Data->TEnvironment;
   double PreFactor    = Data->PreFactor;
@@ -390,7 +390,6 @@ int main(int argc, char *argv[])
       if (NSource < SourceIndex) NSource=SourceIndex;
       if (NDest   < DestIndex  ) NDest=DestIndex;
     };
-  int MinDestIndex = (NDest==0 ? 0 : 1);
   if (NDest==0) NDest=1;
 
   /***************************************************************/
@@ -459,7 +458,7 @@ int main(int argc, char *argv[])
   /* create output file and write preamble ***********************/
   /***************************************************************/
   std::string OutFileNameStr=OutFileName.empty()
-   ? std::string(vstrdup("%s.Integrated",GetFileBase(DataFileName.c_str())))
+   ? std::string(GetFileBase(DataFileName.c_str())) + ".Integrated"
    : OutFileName;
   FILE *OutFile=fopen(OutFileNameStr.c_str(),"a"); // NOLINT(cppcoreguidelines-owning-memory)
   if (!OutFile)
@@ -477,19 +476,20 @@ int main(int argc, char *argv[])
    fprintf(OutFile,"# %i   integral of %s\n",ncol++,DataNames[nd].c_str());
 
   /***************************************************************/
-  /* allocate storage buffers                                    */
+  /* allocate storage buffers (value-initialized to zero, released */
+  /* automatically at scope exit)                                  */
   /***************************************************************/
-  double *XValues = (double *)mallocEC(MaxNumFreqs*sizeof(double));
-  double *YValues = (double *)mallocEC(MaxNumFreqs*NumData*sizeof(double));
+  dvec XValues(MaxNumFreqs);
+  dvec YValues(static_cast<size_t>(MaxNumFreqs)*static_cast<size_t>(NumData));
 
-  double *Result = (double *)mallocEC(NumData*sizeof(double));
-  double *Error  = (double *)mallocEC(NumData*sizeof(double));
+  dvec Result(NumData);
+  dvec Error(NumData);
 
   /* array to accumulate contributions of all source objects to */
   /* quantities for individual destination objects              */
-  double *TotalByDest=nullptr;
-  if (NSource>1)
-   TotalByDest=(double *)mallocEC(NDest*NumTemperatures*NumData*sizeof(double));
+  dvec TotalByDest(NSource>1
+   ? static_cast<size_t>(NDest)*static_cast<size_t>(NumTemperatures)*static_cast<size_t>(NumData)
+   : 0);
      
   /***************************************************************/
   /***************************************************************/
@@ -503,16 +503,16 @@ int main(int argc, char *argv[])
       { int SD = (int)DataMatrix->GetEntryD(NR0, SDColumn-1);
         SourceObject = SD/10;
         DestObject   = SD%10;
-        if (SourceObject==0 && DestObject==MinDestIndex)
-         memset(TotalByDest,0,NDest*NumTemperatures*NumData*sizeof(double));
       };
 
      // populate arrays of x,y points for this set of parameter vals
+     // (collapsing equal consecutive frequency values, which would
+     //  otherwise leave Interp1D with a singular interpolation cell)
      int NSamples=0;
      for(int nr=RowStarts[npv]; nr<RowStarts[npv+1]; nr++)
-      { 
+      {
         double ThisFreq=DataMatrix->GetEntryD(nr, FreqColumn-1);
-        if (NSamples>1 && Equal(ThisFreq, XValues[NSamples-1], FreqRelTol))
+        if (NSamples>0 && Equal(ThisFreq, XValues[NSamples-1], FreqRelTol))
          continue;
         XValues[NSamples]=ThisFreq;
         for(int nd=0; nd<NumData; nd++)
@@ -528,15 +528,20 @@ int main(int argc, char *argv[])
       };
      Log("  %i data points in range (%e,%e)\n",NSamples,MinFreq,MaxFreq);
        
+     if (NSamples<2)
+      ErrExit("%s: only %i distinct frequency sample(s) in rows %i..%i for parm values "
+              "{...} (see log above); frequency integration requires at least 2 "
+              "distinct samples per parameter set. Check the data file, the "
+              "--FreqRelTol option, and (for .SIFlux.DSI* files) the list of "
+              "frequencies at which DSI data was written.",
+              DataFileName.c_str(),NSamples,RowStarts[npv]+1,RowStarts[npv+1]);
+
      /***************************************************************/
      /* initialize interpolator                                     */
      /***************************************************************/
      IntegrandData MyID;
-     MyID.I1D=new Interp1D(XValues, YValues, NSamples, NumData);
+     MyID.I1D=std::make_unique<Interp1D>(XValues.data(), YValues.data(), NSamples, NumData);
      MyID.PreFactor    = PreFactor;
-     MyID.LogFile      = nullptr;
-     MyID.Temperature  = -1.0;
-     MyID.TEnvironment = -1.0;
   
      /***************************************************************/
      /* evaluate integrals at all temperature combinations          */
@@ -576,7 +581,7 @@ int main(int argc, char *argv[])
         /*--------------------------------------------------------------*/
         pcubature(NumData, Integrand, (void *)&MyID, 1,
  	          &MinFreq, &MaxFreq, 0, AbsTol, RelTol,
- 	          ERROR_INDIVIDUAL, Result, Error);
+ 	          ERROR_INDIVIDUAL, Result.data(), Error.data());
 
         if (MyID.LogFile)
          { fclose(MyID.LogFile);
@@ -589,8 +594,8 @@ int main(int argc, char *argv[])
         int EffectiveNumParms = NumParms - (SDColumn ? 1 : 0);
         for(int np=0; np<EffectiveNumParms; np++)
          fprintf(OutFile,"%e ",DataMatrix->GetEntryD(NR0,ParmColumns[np]-1));
-        if (SDColumn) 
-         fprintf(OutFile,"%i%i",SourceObject,DestObject);
+        if (SDColumn)
+         fprintf(OutFile,"%i%i ",SourceObject,DestObject);
         if (TemperatureMatrix)
          for(int nc=0; nc<TemperatureMatrix->NC; nc++)
           fprintf(OutFile,"%e ",TemperatureMatrix->GetEntryD(nTemp,nc));
@@ -602,18 +607,23 @@ int main(int argc, char *argv[])
         /*--------------------------------------------------------------*/
         /*- accumulate per-destination-object totals and print when we -*/
         /*- have added the contributions of all source objects         -*/
+        /*- (SourceObject is 1-based, so the last source is #NSource;  -*/
+        /*-  TotalByDest is zeroed on allocation and its per-object    -*/
+        /*-  slots are re-zeroed here after each set of totals is      -*/
+        /*-  written, so that totals restart from zero for the next    -*/
+        /*-  geometrical transformation)                               -*/
         /*--------------------------------------------------------------*/
         if (NSource>1)
-         { 
+         {
            int EffDestObject = (DestObject==0 ? 0 : DestObject-1);
            int Offset=EffDestObject*NumTemperatures*NumData + nTemp*NumData;
            for(int nd=0; nd<NumData; nd++)
             TotalByDest[Offset + nd] += Result[nd];
 
-           if (SourceObject==NSource-1)
+           if (SourceObject==NSource)
             { for(int np=0; np<NumParms-1; np++)
-               fprintf(OutFile,"%e ",DataMatrix->GetEntryD(NR0,ParmColumns[np]));
-              fprintf(OutFile,"0%i",DestObject);
+               fprintf(OutFile,"%e ",DataMatrix->GetEntryD(NR0,ParmColumns[np]-1));
+              fprintf(OutFile,"0%i ",DestObject);
               if (TemperatureMatrix)
                for(int nc=0; nc<TemperatureMatrix->NC; nc++)
                 fprintf(OutFile,"%e ",TemperatureMatrix->GetEntryD(nTemp,nc));
@@ -621,13 +631,15 @@ int main(int argc, char *argv[])
                fprintf(OutFile,"%e ",TotalByDest[Offset+nd]);
               fprintf(OutFile,"\n");
               fflush(OutFile);
+              for(int nd=0; nd<NumData; nd++)
+               TotalByDest[Offset+nd]=0.0;
             }
 
          } // if (NSource>1)
 
       } // for(int nTemp=0; nTemp<NumTemperatures; nTemp++)
 
-     delete MyID.I1D;
+     MyID.I1D.reset(); /* release the interpolator for this parameter set */
 
    } // for(int npv=0; npv<NumParmValues; npv++)
 
