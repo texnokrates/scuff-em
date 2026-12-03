@@ -13,6 +13,8 @@ All development verification on this machine uses **two RelWithDebInfo builds, b
 
 Verify (full CTest) on **both** builds. Both configure with `-DSCUFF_TEST_OMP_THREADS=20` (user decision, 2026-12-03): the OpenMP thread count exported to the integration tests (repo default 2, sized for the small CI runners). At 20 test threads both passed 14/14 under ASan+UBSan on 2026-12-03 in ~6 min each at `-j 8` (`Mie` 357 s, `Fresnel` 182 s); at the default 2 test threads the same suites took ~28.5 min each, dominated by `Mie` (1700 s at 198% CPU). The two suites can run concurrently.
 
+Thread count does **not** perturb the Mie results: controlled 2- vs 20-thread reruns of the `LossySphere_327` EMTPFT/DSIPFT/Moments outputs are identical to all printed digits, and the fresh runs equal the 2018-vintage `tests/Mie/reference/` files exactly for EMTPFT/DSIPFT and to ≤3.2e-9 relative (`Moments`) — far inside the checklist tolerances (ABSTOL 1e-6 / RELTOL 1e-2). The residual reference gap is a fixed offset of the 2018 reference-generation environment (different CPU/LAPACK generation), not thread- or run-to-run noise. Caveat: scuff-scatter *appends* to its output files, so after an interrupted or killed suite run the `tests/Mie` working directory retains stale rows from earlier runs; clear them before trusting a rerun's raw files.
+
 DCUTRI stays OFF in both builds: its upstream source is no longer publicly available (Homer Reid's `dcutri` repo is gone; GitHub-wide search returns zero copies). Upstream expects `find_library(DCUTRI NAMES DCUTRI)` → `libDCUTRI.a` exposing C++ `DCUTRI()` / `CreateDCUTRIWorkspace()`. Re-enable only if a DCUTRI source reappears or is recreated.
 
 ## BLAS/LAPACK: intentionally divergent between the two builds (user decision, 2026-12-03)
