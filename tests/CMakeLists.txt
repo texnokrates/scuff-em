@@ -158,6 +158,17 @@ if(BUILD_TESTING)
         "$<TARGET_FILE:scuff-ldos>"
     )
     set_tests_properties(TransFile PROPERTIES TIMEOUT 300)
+
+    # Regression test for periodic (LATTICE) geometries in scuff-neq
+    # (upstream issue #217).
+    add_test(NAME PeriodicNEQ
+      COMMAND "${CMAKE_COMMAND}" -E env
+        "OMP_NUM_THREADS=2"
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/TestPeriodicNEQ.py"
+        "$<TARGET_FILE:scuff-neq>"
+    )
+    set_tests_properties(PeriodicNEQ PROPERTIES TIMEOUT 300)
   endif()
 endif()
 

@@ -33,6 +33,8 @@ set(GEOMETRY_TEST_DIR "${CMAKE_CURRENT_BINARY_DIR}/GeometryTestData")
 file(MAKE_DIRECTORY "${GEOMETRY_TEST_DIR}")
 foreach(_file "${PROJECT_SOURCE_DIR}/tests/Mie/LossySphere_327.scuffgeo"
               "${PROJECT_SOURCE_DIR}/tests/Mie/Sphere_327.msh"
+              "${PROJECT_SOURCE_DIR}/tests/Fresnel/E10HalfSpace_40.scuffgeo"
+              "${PROJECT_SOURCE_DIR}/tests/Fresnel/Square_40.msh"
               "${CMAKE_CURRENT_SOURCE_DIR}/TwoSpheres.scuffgeo")
   get_filename_component(_name "${_file}" NAME)
   configure_file("${_file}" "${GEOMETRY_TEST_DIR}/${_name}" COPYONLY)
