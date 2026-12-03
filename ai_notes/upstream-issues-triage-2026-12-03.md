@@ -10,9 +10,9 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 
 | Status | Issues |
 |---|---|
-| **Fixed in our fork** | #250/#184 (GMSH MSH v4), #246 (`scuff-integrate` `.SRFlux` `DataColumn 0`), #245 (`--TransFile` in `scuff-scatter` & `scuff-ldos`), #217 (`LATTICE` in `scuff-neq` + periodic `libscuff`/`libTriInt` fixes), #231 (`scuff-rf` `--FVMesh`) |
+| **Fixed in our fork** | #250/#184 (GMSH MSH v4), #246 (`scuff-integrate` `.SRFlux` `DataColumn 0`), #245 (`--TransFile` in `scuff-scatter` & `scuff-ldos`), #217 (`LATTICE` in `scuff-neq` + periodic `libscuff`/`libTriInt` fixes), #231 (`scuff-rf` `--FVMesh`), #190 (`scuff-rf` port files) |
 | **Partially addressed in our fork** | #22 (PFT unit tests), #18 (const-correctness), #141 (`scuff-tmatrix` factor/units) |
-| **Reproduced / Confirmed still present** | #232, #231, #117, #236/#211/#145, #190, #98, #47 |
+| **Reproduced / Confirmed still present** | #232, #117, #236/#211/#145, #98, #47 |
 | **Not yet tested (nontrivial / needs full repro)** | #247, #243, #237/#229/#180, #234, #218, #208, #171, #155, #144, #139, #130, #120, #115, #96, #82, #64, #58, #57, #54, #29, #24 |
 | **Open functionality gaps** | #173, #143, #44/#38 |
 
@@ -85,8 +85,14 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 
 ### #190 — `scuff-rf` `EdgeFedAntenna` port file rejects `POSITIVE` keyword
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/190>
-- **Summary:** Running the documented `EdgeFedAntenna` example with `EFAntenna.ports` fails with `unknown keyword POSITIVE`.
-- **Observed on `oc`:** **CONFIRMED IN SOURCE** — `POSITIVE`/`NEGATIVE` keywords do not appear in `libs/libscuff/RWGPort.cc` or `applications/scuff-rf/`.
+- **Summary:** Running the documented `EdgeFedAntenna` example with `EFAntenna.ports` fails with `unknown keyword POSITIVE`. The `scuff-rf` manual documents only the `POSITIVE`/`NEGATIVE` vertex-list syntax (see `doc/docs/applications/scuff-rf/scuff-rf.md` Section 3A and `examples/MicrostripDevices/portFiles/`), but the parser in `applications/scuff-rf/RWGPorts.cc` accepted only the legacy `POBJECT`/`PSURFACE`/`PEDGES`/`PPOLYGON`/... keywords.
+- **Root causes & fixes (2026-12-03):**
+  1. Rewrote the port representation in `applications/scuff-rf/RWGPorts.{h,cc}`: the old per-terminal single-surface representation with parallel `malloc` arrays (`PPanelIndices`, `PPaneliQs`, `PLengths`, ...) could not express the documented format (point-defined terminals, terminals spanning multiple surfaces such as `CPW.ports`' negative terminal across the two flank objects, or a missing negative terminal). Every terminal entry (`RWGPortEdge`) now carries its own surface pointer plus the panel / apex-vertex / reference-length triple, and `ParsePortFile()` returns `std::vector<RWGPort>`.
+  2. The parser now accepts `POSITIVE|NEGATIVE x1 y1 z1 [x2 y2 z2 ...]` (repeated lines accumulate): 1 vertex = point terminal (all mesh panels with a vertex at the point, snapped within 1e-6 of the geometry diagonal), 2 vertices = line-segment terminal, 3+ vertices = polygon terminal, mirroring the `libscuffSolver` port semantics (`libs/libscuffSolver/RWGPorts.cc`). A missing `NEGATIVE` line is allowed (negative terminal at spatial infinity: no RHS/field contribution, scalar-potential-only port voltage).
+  3. All legacy keywords keep working (`POBJECT`/`PSURFACE`/`MOBJECT`/`MSURFACE`, `PEDGES`/`MEDGES`, `PPOLYGON`/`MPOLYGON`, `PLINE`/`MLINE FROM..TO..` as used by `examples/TwoTabCapacitor/C10.ports`, `PREFPOINT`/`MREFPOINT`), preserving their per-surface search semantics.
+  4. Additional defects fixed in the touched code: `PEDGES`/`MEDGES` accepted edge index `== NumExteriorEdges` (read one past `HalfRWGEdges`); unchecked `sscanf()` conversions could leave terminal data uninitialized on malformed input; a missing negative terminal divided by a zero perimeter and read uninitialized `MRefPoint`; the artificial 100-edges-per-terminal cap was dropped; port files with zero ports or an unterminated `PORT` clause now abort with clear diagnostics.
+- **Separate pre-existing finding uncovered by ASan during verification (fixed here):** `main()` in `applications/scuff-rf/scuff-rf.cc` reused the loop variable `np` for both the Z-parameter port-row loop and the four `--Moments` panel loops (`for(np=0; np<PSD->NR; np++)`), so with `--Moments --ZParameters` the panel loops clobbered `np` and `ZMatrix->SetEntry(np, npp, ...)` wrote ~`TotalPanels` rows past the `NumPorts x NumPorts` matrix (ASan: heap use-after-free in adjacent freed chunks; with `NumPorts>1` the Z/S-parameter rows were silently corrupted as well). Fixed by using a dedicated loop variable.
+- **Verification:** The upstream `examples/MicrostripDevices` scenarios now run to completion under ASan + UBSan + LSan: `EFAntenna.ports` (the issue's file), `CPW.ports` (16-edge negative terminals spanning two surfaces), point ports, `--ZParameters` (finite nonzero Z11), `--Moments`, and `--EPFile` with `--portcurrentfile`. Legacy port files produce byte-for-byte identical numerical output (verified: `examples/YagiUdaAntennas` `DipoleAntenna_Medium` Z-parameters at 3.2/4.0 GHz, `OMP_NUM_THREADS=1`). Added CTest regression `tests/TestScuffRF190.py` (`ScuffRF190`).
 
 ---
 
