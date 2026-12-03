@@ -44,7 +44,8 @@ namespace scuff {
 // PFT by overlap method
 void GetOPFT(RWGGeometry *G, int SurfaceIndex, cdouble Omega,
              HVector *KNVector, HVector *RHS, HMatrix *DRMatrix,
-             double PFT[NUMPFT], double **ByEdge=nullptr);
+             double PFT[NUMPFT], double **ByEdge=nullptr,
+             double *kBloch=nullptr);
 
 // PFT by cartesian multipole-moment method
 HMatrix *GetMomentPFTMatrix(RWGGeometry *G, cdouble Omega,
@@ -187,7 +188,7 @@ void RWGGeometry::GetPFT(int SurfaceIndex, HVector *KN,
    { 
      HVector *RHSVector = Options->RHSVector;
      GetOPFT(this, SurfaceIndex, Omega, KN,
-             RHSVector, DRMatrix, PFT, ByEdge);
+             RHSVector, DRMatrix, PFT, ByEdge, Options->kBloch);
    }
   else if ( PFTMethod==SCUFF_PFT_DSI )
    { 

@@ -258,7 +258,7 @@ int GetOverlappingEdgeIndices(RWGSurface *S, int nea, int nebArray[5])
 /***************************************************************/
 void GetOPFT(RWGGeometry *G, int SurfaceIndex, cdouble Omega,
              HVector *KNVector, HVector *RHS, HMatrix *DRMatrix,
-             double PFT[NUMPFT], double **ByEdge)
+             double PFT[NUMPFT], double **ByEdge, double *kBloch)
 {
   
   if (SurfaceIndex<0 || SurfaceIndex>=G->NumSurfaces)
@@ -307,126 +307,203 @@ void GetOPFT(RWGGeometry *G, int SurfaceIndex, cdouble Omega,
    };
 
   /***************************************************************/
-  /* loop over all interior edges #nea                           */
+  /* accumulate overlap PFT contribution for a single (nea, neb) */
+  /* pair with precomputed Overlaps[] and optional Bloch phase   */
+  /* factor conj(PhaseA)*PhaseB.                                 */
   /***************************************************************/
   double PAbs=0.0, Fx=0.0, Fy=0.0, Fz=0.0, Taux=0.0, Tauy=0.0, Tauz=0.0;
-  for(int nea=0; nea<NE; nea++)
-   { 
-     /*--------------------------------------------------------------*/
-     /* populate an array whose indices are the 3 or 5 edges         */
-     /* that have nonzero overlaps with edge #nea, then loop over    */
-     /* those edges                                                  */
-     /*--------------------------------------------------------------*/
-     int nebArray[5];
-     int nebCount= GetOverlappingEdgeIndices(S, nea, nebArray);
-     for(int nneb=0; nneb<nebCount; nneb++)
-      { 
-        int neb=nebArray[nneb];
-        if (neb<0) continue;
-        double Overlaps[20];
-        S->GetOverlaps(nea, neb, Overlaps);
+  auto AccumulatePair = [&](int nea, int neb, const double Overlaps[NUMOVERLAPS],
+                            cdouble PhaseFactor)
+   {
+     cdouble KK, KN, NK, NN;
+     if (KNVector && S->IsPEC)
+      {
+        cdouble kAlpha =       KNVector->GetEntry(Offset + nea);
+        cdouble kBeta  =       KNVector->GetEntry(Offset + neb);
+        KK = conj(kAlpha) * kBeta;
+        KN = NK = NN = 0.0;
+      }
+     else if (KNVector && !(S->IsPEC) )
+      {
+        cdouble kAlpha =       KNVector->GetEntry(Offset + 2*nea + 0);
+        cdouble nAlpha = -ZVAC*KNVector->GetEntry(Offset + 2*nea + 1);
+        cdouble kBeta  =       KNVector->GetEntry(Offset + 2*neb + 0);
+        cdouble nBeta  = -ZVAC*KNVector->GetEntry(Offset + 2*neb + 1);
 
-        /*--------------------------------------------------------------*/
-        /*--------------------------------------------------------------*/
-        /*--------------------------------------------------------------*/
-        cdouble KK, KN, NK, NN;
-        if (KNVector && S->IsPEC)
-         { 
-           cdouble kAlpha =       KNVector->GetEntry(Offset + nea);
-           cdouble kBeta  =       KNVector->GetEntry(Offset + neb);
-           KK = conj(kAlpha) * kBeta;
-           KN = NK = NN = 0.0;
-         }
-        else if (KNVector && !(S->IsPEC) )
-         { 
-           cdouble kAlpha =       KNVector->GetEntry(Offset + 2*nea + 0);
-           cdouble nAlpha = -ZVAC*KNVector->GetEntry(Offset + 2*nea + 1);
-           cdouble kBeta  =       KNVector->GetEntry(Offset + 2*neb + 0);
-           cdouble nBeta  = -ZVAC*KNVector->GetEntry(Offset + 2*neb + 1);
+        KK = conj(kAlpha) * kBeta;
+        KN = conj(kAlpha) * nBeta;
+        NK = conj(nAlpha) * kBeta;
+        NN = conj(nAlpha) * nBeta;
+      }
+     else if (S->IsPEC)
+      {
+        KK = DRMatrix->GetEntry(Offset + neb, Offset + nea);
+        KN = NK = NN = 0.0;
+      }
+     else
+      {
+        KK = DRMatrix->GetEntry(Offset+2*neb+0, Offset+2*nea+0);
+        KN = DRMatrix->GetEntry(Offset+2*neb+1, Offset+2*nea+0);
+        NK = DRMatrix->GetEntry(Offset+2*neb+0, Offset+2*nea+1);
+        NN = DRMatrix->GetEntry(Offset+2*neb+1, Offset+2*nea+1);
+      };
 
-           KK = conj(kAlpha) * kBeta;
-           KN = conj(kAlpha) * nBeta;
-           NK = conj(nAlpha) * kBeta;
-           NN = conj(nAlpha) * nBeta;
+     KK *= PhaseFactor;
+     KN *= PhaseFactor;
+     NK *= PhaseFactor;
+     NN *= PhaseFactor;
+
+     // power
+     double dPAbs = 0.25*real( (KN-NK) * Overlaps[OVERLAP_CROSS] );
+
+     // 20151003 surface-conductivity contribution to absorbed power
+     if (ZS!=0.0)
+      dPAbs += 0.5*real(KK*ZS)*Overlaps[OVERLAP_OVERLAP];
+
+     // force, torque
+     double dF[3], dTau[3];
+     dF[0] = 0.25*TENTHIRDS*
+             real( -(KK*ZZ + NN/ZZ)*(Overlaps[OVERLAP_BULLET_X] - Overlaps[OVERLAP_NABLANABLA_X]/k2)
+                   +(NK-KN)*2.0*Overlaps[OVERLAP_TIMESNABLA_X] / (II*Omega)
+                 );
+
+     dF[1] = 0.25*TENTHIRDS*
+             real( -(KK*ZZ + NN/ZZ)*(Overlaps[OVERLAP_BULLET_Y] - Overlaps[OVERLAP_NABLANABLA_Y]/k2)
+                   +(NK-KN)*2.0*Overlaps[OVERLAP_TIMESNABLA_Y] / (II*Omega)
+                 );
+
+     dF[2] = 0.25*TENTHIRDS*
+             real( -(KK*ZZ + NN/ZZ)*(Overlaps[OVERLAP_BULLET_Z] - Overlaps[OVERLAP_NABLANABLA_Z]/k2)
+                   +(NK-KN)*2.0*Overlaps[OVERLAP_TIMESNABLA_Z] / (II*Omega)
+                 );
+
+     dTau[0] = 0.25*TENTHIRDS*
+               real( -(KK*ZZ + NN/ZZ)*(Overlaps[OVERLAP_RXBULLET_X] - Overlaps[OVERLAP_RXNABLANABLA_X]/k2)
+                     +(NK-KN)*2.0*Overlaps[OVERLAP_RXTIMESNABLA_X] / (II*Omega)
+                   );
+
+     dTau[1] = 0.25*TENTHIRDS*
+               real( -(KK*ZZ + NN/ZZ)*(Overlaps[OVERLAP_RXBULLET_Y] - Overlaps[OVERLAP_RXNABLANABLA_Y]/k2)
+                     +(NK-KN)*2.0*Overlaps[OVERLAP_RXTIMESNABLA_Y] / (II*Omega)
+                   );
+
+     dTau[2] = 0.25*TENTHIRDS*
+               real( -(KK*ZZ + NN/ZZ)*(Overlaps[OVERLAP_RXBULLET_Z] - Overlaps[OVERLAP_RXNABLANABLA_Z]/k2)
+                     +(NK-KN)*2.0*Overlaps[OVERLAP_RXTIMESNABLA_Z] / (II*Omega)
+                   );
+
+     PAbs += dPAbs;
+     Fx   += dF[0];
+     Fy   += dF[1];
+     Fz   += dF[2];
+     Taux += dTau[0];
+     Tauy += dTau[1];
+     Tauz += dTau[2];
+
+     if (ByEdge)
+      {
+        if (ByEdge[PFT_PABS])   ByEdge[PFT_PABS][nea]     += dPAbs;
+        if (ByEdge[PFT_XFORCE]) ByEdge[PFT_XFORCE][nea]   += dF[0];
+        if (ByEdge[PFT_YFORCE]) ByEdge[PFT_YFORCE][nea]   += dF[1];
+        if (ByEdge[PFT_ZFORCE]) ByEdge[PFT_ZFORCE][nea]   += dF[2];
+        if (ByEdge[PFT_XTORQUE]) ByEdge[PFT_XTORQUE][nea] += dTau[0];
+        if (ByEdge[PFT_YTORQUE]) ByEdge[PFT_YTORQUE][nea] += dTau[1];
+        if (ByEdge[PFT_ZTORQUE]) ByEdge[PFT_ZTORQUE][nea] += dTau[2];
+      };
+   };
+
+  /***************************************************************/
+  /* On periodic surfaces with straddler basis functions crossing*/
+  /* the unit-cell boundary, integrate over each real unit-cell  */
+  /* panel including the Bloch-phased straddler contributions    */
+  /* recorded in S->PhasedBFCs so cross-overlaps on boundary     */
+  /* panels are not omitted.                                     */
+  /***************************************************************/
+  if (G->LBasis && S->TotalStraddlers > 0)
+   {
+     struct PanelBFEntry
+      {
+        int ne = 0;
+        int iQ = 0;
+        double Sign = 0.0;
+        cdouble Phase = 1.0;
+      };
+
+     int NumRealPanels = S->NumPanels - S->TotalStraddlers;
+     std::vector<std::vector<PanelBFEntry>> PanelBFs(NumRealPanels);
+     for (int ne = 0; ne < NE; ne++)
+      { RWGEdge *E = S->Edges[ne];
+        if (E->iPPanel >= 0 && E->iPPanel < NumRealPanels)
+         PanelBFs[E->iPPanel].push_back({ne, E->PIndex, +1.0, 1.0});
+        if (E->iMPanel >= 0 && E->iMPanel < NumRealPanels)
+         PanelBFs[E->iMPanel].push_back({ne, E->MIndex, -1.0, 1.0});
+      }
+
+     for (int nst = 0; nst < S->TotalStraddlers; nst++)
+      { int npDest  = S->PhasedBFCs[3*nst + 0];
+        int neStrad = S->PhasedBFCs[3*nst + 1];
+        int WhichBV = S->PhasedBFCs[3*nst + 2];
+        RWGEdge *EStrad = S->Edges[neStrad];
+
+        double L[3];
+        L[0] = G->LBasis->GetEntryD(0, WhichBV);
+        L[1] = G->LBasis->GetEntryD(1, WhichBV);
+        L[2] = G->LBasis->GetEntryD(2, WhichBV);
+        double kDotL = 0.0;
+        if (kBloch)
+         { kDotL = kBloch[0]*L[0];
+           if (G->LDim >= 2)
+            kDotL += kBloch[1]*L[1];
          }
-        else
+        cdouble BlochPhase = exp(II * kDotL);
+
+        double *QGhost = S->Vertices + static_cast<ptrdiff_t>(3)*EStrad->iQM;
+        double QDest[3] = { QGhost[0] + L[0], QGhost[1] + L[1], QGhost[2] + L[2] };
+        RWGPanel *PDest = S->Panels[npDest];
+        int iQDest = 0;
+        double BestDist = VecDistance(S->Vertices + static_cast<ptrdiff_t>(3)*PDest->VI[0], QDest);
+        for (int iv = 1; iv < 3; iv++)
+         { double Dist = VecDistance(S->Vertices + static_cast<ptrdiff_t>(3)*PDest->VI[iv], QDest);
+           if (Dist < BestDist)
+            { BestDist = Dist;
+              iQDest = iv;
+            }
+         }
+        PanelBFs[npDest].push_back({neStrad, iQDest, -1.0, BlochPhase});
+      }
+
+     for (int np = 0; np < NumRealPanels; np++)
+      { RWGPanel *P = S->Panels[np];
+        const auto &BFs = PanelBFs[np];
+        for (const auto &A : BFs)
+         for (const auto &B : BFs)
+          { double Overlaps[NUMOVERLAPS];
+            memset(Overlaps, 0, sizeof(Overlaps));
+            double LL = S->Edges[A.ne]->Length * S->Edges[B.ne]->Length;
+            AddOverlapContributions(S, P, A.iQ, B.iQ, A.Sign * B.Sign, LL, Overlaps);
+            AccumulatePair(A.ne, B.ne, Overlaps, conj(A.Phase) * B.Phase);
+          }
+      }
+   }
+  else
+   {
+     /***************************************************************/
+     /* loop over all interior edges #nea                           */
+     /***************************************************************/
+     for(int nea=0; nea<NE; nea++)
+      {
+        int nebArray[5];
+        int nebCount= GetOverlappingEdgeIndices(S, nea, nebArray);
+        for(int nneb=0; nneb<nebCount; nneb++)
          {
-           KK = DRMatrix->GetEntry(Offset+2*neb+0, Offset+2*nea+0);
-           KN = DRMatrix->GetEntry(Offset+2*neb+1, Offset+2*nea+0);
-           NK = DRMatrix->GetEntry(Offset+2*neb+0, Offset+2*nea+1);
-           NN = DRMatrix->GetEntry(Offset+2*neb+1, Offset+2*nea+1);
-         };
-
-       /*--------------------------------------------------------------*/
-       /*--------------------------------------------------------------*/
-       /*--------------------------------------------------------------*/
-       // power
-       double dPAbs = 0.25*real( (KN-NK) * Overlaps[OVERLAP_CROSS] );
-
-       // 20151003 surface-conductivity contribution to absorbed power
-       if (ZS!=0.0)
-        dPAbs += 0.5*real(KK*ZS)*Overlaps[OVERLAP_OVERLAP];
-
-       // force, torque
-       double dF[3], dTau[3];
-       dF[0] = 0.25*TENTHIRDS*
-               real( -(KK*ZZ + NN/ZZ)*(Overlaps[OVERLAP_BULLET_X] - Overlaps[OVERLAP_NABLANABLA_X]/k2)
-                     +(NK-KN)*2.0*Overlaps[OVERLAP_TIMESNABLA_X] / (II*Omega)
-                   );
-
-       dF[1] = 0.25*TENTHIRDS*
-               real( -(KK*ZZ + NN/ZZ)*(Overlaps[OVERLAP_BULLET_Y] - Overlaps[OVERLAP_NABLANABLA_Y]/k2)
-                     +(NK-KN)*2.0*Overlaps[OVERLAP_TIMESNABLA_Y] / (II*Omega)
-                   );
-
-       dF[2] = 0.25*TENTHIRDS*
-               real( -(KK*ZZ + NN/ZZ)*(Overlaps[OVERLAP_BULLET_Z] - Overlaps[OVERLAP_NABLANABLA_Z]/k2)
-                     +(NK-KN)*2.0*Overlaps[OVERLAP_TIMESNABLA_Z] / (II*Omega)
-                   );
-
-       dTau[0] = 0.25*TENTHIRDS*
-                 real( -(KK*ZZ + NN/ZZ)*(Overlaps[OVERLAP_RXBULLET_X] - Overlaps[OVERLAP_RXNABLANABLA_X]/k2)
-                       +(NK-KN)*2.0*Overlaps[OVERLAP_RXTIMESNABLA_X] / (II*Omega)
-                     );
-
-       dTau[1] = 0.25*TENTHIRDS*
-                 real( -(KK*ZZ + NN/ZZ)*(Overlaps[OVERLAP_RXBULLET_Y] - Overlaps[OVERLAP_RXNABLANABLA_Y]/k2)
-                       +(NK-KN)*2.0*Overlaps[OVERLAP_RXTIMESNABLA_Y] / (II*Omega)
-                     );
-
-       dTau[2] = 0.25*TENTHIRDS*
-                 real( -(KK*ZZ + NN/ZZ)*(Overlaps[OVERLAP_RXBULLET_Z] - Overlaps[OVERLAP_RXNABLANABLA_Z]/k2)
-                       +(NK-KN)*2.0*Overlaps[OVERLAP_RXTIMESNABLA_Z] / (II*Omega)
-                     );
-
-       /*--------------------------------------------------------------*/
-       /*- accumulate contributions to full sums ----------------------*/
-       /*--------------------------------------------------------------*/
-       PAbs += dPAbs;
-       Fx   += dF[0];
-       Fy   += dF[1];
-       Fz   += dF[2];
-       Taux += dTau[0];
-       Tauy += dTau[1];
-       Tauz += dTau[2];
-
-       /*--------------------------------------------------------------*/
-       /*- accumulate contributions to by-edge sums -------------------*/
-       /*--------------------------------------------------------------*/
-       if (ByEdge) 
-        {  
-          if (ByEdge[PFT_PABS])   ByEdge[PFT_PABS][nea]     += dPAbs;
-          if (ByEdge[PFT_XFORCE]) ByEdge[PFT_XFORCE][nea]   += dF[0];
-          if (ByEdge[PFT_YFORCE]) ByEdge[PFT_YFORCE][nea]   += dF[1];
-          if (ByEdge[PFT_ZFORCE]) ByEdge[PFT_ZFORCE][nea]   += dF[2];
-          if (ByEdge[PFT_XTORQUE]) ByEdge[PFT_XTORQUE][nea] += dTau[0];
-          if (ByEdge[PFT_YTORQUE]) ByEdge[PFT_YTORQUE][nea] += dTau[1];
-          if (ByEdge[PFT_ZTORQUE]) ByEdge[PFT_ZTORQUE][nea] += dTau[2];
-        };
-
-      } // for (int nneb=... 
-
-   }; // for(int nea=0; nea<S->NE; nea++)
+           int neb=nebArray[nneb];
+           if (neb<0) continue;
+           double Overlaps[NUMOVERLAPS];
+           S->GetOverlaps(nea, neb, Overlaps);
+           AccumulatePair(nea, neb, Overlaps, 1.0);
+         }
+      }
+   }
 
   /*--------------------------------------------------------------*/
   /*--------------------------------------------------------------*/
