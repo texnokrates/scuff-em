@@ -11,7 +11,7 @@ All development verification on this machine uses **two RelWithDebInfo builds, b
 | `build-full/` | ON | OFF | ON | Feature-complete path (GSL spherical-wave code, GDSII ports) |
 | `build-min/` | OFF | OFF | OFF | Minimal-dependency path |
 
-Verify (full CTest) on **both** builds. Both passed 13/13 under ASan+UBSan on 2026-12-03 (~30 min each at `-j 8`; the two suites can run concurrently).
+Verify (full CTest) on **both** builds. Both configure with `-DSCUFF_TEST_OMP_THREADS=20` (user decision, 2026-12-03): the OpenMP thread count exported to the integration tests (repo default 2, sized for the small CI runners). At 20 test threads both passed 14/14 under ASan+UBSan on 2026-12-03 in ~6 min each at `-j 8` (`Mie` 357 s, `Fresnel` 182 s); at the default 2 test threads the same suites took ~28.5 min each, dominated by `Mie` (1700 s at 198% CPU). The two suites can run concurrently.
 
 DCUTRI stays OFF in both builds: its upstream source is no longer publicly available (Homer Reid's `dcutri` repo is gone; GitHub-wide search returns zero copies). Upstream expects `find_library(DCUTRI NAMES DCUTRI)` → `libDCUTRI.a` exposing C++ `DCUTRI()` / `CreateDCUTRIWorkspace()`. Re-enable only if a DCUTRI source reappears or is recreated.
 
@@ -29,6 +29,7 @@ cmake -S . -B build-full -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   -DCMAKE_C_COMPILER=/usr/bin/gcc-13 -DCMAKE_CXX_COMPILER=/usr/bin/g++-13 \
   -DHDF5_ROOT=/usr -DCMAKE_PREFIX_PATH="$HOME/.local" \
   -DSCUFF_WITH_GSL=ON -DSCUFF_WITH_DCUTRI=OFF -DSCUFF_WITH_GDSII=ON \
+  -DSCUFF_TEST_OMP_THREADS=20 \
   -DSCUFF_ENABLE_SANITIZERS=ON
 
 # build-min (all three off)
@@ -36,6 +37,7 @@ cmake -S . -B build-min -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   -DCMAKE_C_COMPILER=/usr/bin/gcc-13 -DCMAKE_CXX_COMPILER=/usr/bin/g++-13 \
   -DHDF5_ROOT=/usr \
   -DSCUFF_WITH_GSL=OFF -DSCUFF_WITH_DCUTRI=OFF -DSCUFF_WITH_GDSII=OFF \
+  -DSCUFF_TEST_OMP_THREADS=20 \
   -DSCUFF_ENABLE_SANITIZERS=ON
 
 cmake --build build-full -j 40   # or -j 80 if the other build is idle
@@ -56,7 +58,7 @@ Deviations from the generic AGENTS.md sanitizer recipe, both forced by this mach
 
 - **`detect_leaks=1` is unusable here**: `yama/ptrace_scope=2` makes LSan abort with `LeakSanitizer has encountered a fatal error ... does not work under ptrace` at every process exit. Always set `detect_leaks=0`. Leak checking is still possible on individual binaries inside gdb where ptrace is explicitly attached, if ever needed.
 - **Never set `LD_LIBRARY_PATH="$HOME/.local/lib"` for test runs.** It historically contained an old `libscuff.so.0` from a previous scuff-em install (linked against long-removed GSL 1.16); putting `~/.local/lib` on `LD_LIBRARY_PATH` made the loader substitute that old library into the new binaries, which then died with `libgsl.so.19: cannot open shared object file`. That stale `libscuff*` set was deleted from `~/.local/lib` on 2026-12-03 (user instruction), but `~/.local/lib` still holds other unrelated non-system libraries, so keep the general rule: rely on the CMake build rpath (it already resolves `~/.local/lib/libgsl.so.28` correctly) instead of `LD_LIBRARY_PATH`.
-- Use `-j 8`+ for ctest per user preference (80 cores); CI's `-j 2` is only for CI parity. Note the suite is dominated by `Mie` (~29 min under ASan; ~2 min plain) — parallelism beyond ~4 barely helps wall time.
+- Use `-j 8`+ for ctest per user preference (80 cores); CI's `-j 2` is only for CI parity. With `SCUFF_TEST_OMP_THREADS=20` the suite wall time is ~6 min under ASan (`Mie` ~6 min, `Fresnel` ~3 min); plain (no-sanitizer) runs scale similarly. `-j` beyond ~8 adds little because `Mie` alone saturates its 20 threads, and raising `SCUFF_TEST_OMP_THREADS` much beyond 20 risks oversubscription while tests overlap under `-j 8`.
 
 ## Toolchain & environment gotchas
 
