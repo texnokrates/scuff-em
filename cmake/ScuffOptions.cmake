@@ -11,6 +11,13 @@ option(SCUFF_WITH_HDF5 "Enable HDF5 support" ON)
 set(SCUFF_THREAD_BACKEND "OpenMP" CACHE STRING "Threading backend: OpenMP, Pthreads or None")
 set_property(CACHE SCUFF_THREAD_BACKEND PROPERTY STRINGS OpenMP Pthreads None)
 
+# OpenMP thread count exported to the integration-test environment (Mie,
+# Fresnel and the Python-driven regression tests).  The default matches the
+# small CI runners and keeps reference-data comparisons stable; raise it on
+# larger machines to use more cores within a single test, e.g.
+# -DSCUFF_TEST_OMP_THREADS=20.
+set(SCUFF_TEST_OMP_THREADS "2" CACHE STRING "OpenMP threads per integration test")
+
 set(SCUFF_WITH_GSL "AUTO" CACHE STRING "GSL support: AUTO, ON or OFF")
 set_property(CACHE SCUFF_WITH_GSL PROPERTY STRINGS AUTO ON OFF)
 

@@ -101,11 +101,14 @@ if(SCUFF_INSTALL_TESTS)
 endif()
 
 if(BUILD_TESTING)
+  # The integration tests below run with OMP_NUM_THREADS set from the
+  # SCUFF_TEST_OMP_THREADS cache variable (see cmake/ScuffOptions.cmake;
+  # default 2, sized for the small CI runners).
   add_test(NAME Mie
     COMMAND "${CMAKE_COMMAND}" -E env
       "CHECKSCUFFDATA=${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/CheckSCUFFData"
       "PATH=${CMAKE_RUNTIME_OUTPUT_DIRECTORY}:$ENV{PATH}"
-      "OMP_NUM_THREADS=2"
+      "OMP_NUM_THREADS=${SCUFF_TEST_OMP_THREADS}"
       bash "${MIE_SOURCE_DIR}/TestMie.sh"
   )
   set_tests_properties(Mie PROPERTIES
@@ -117,7 +120,7 @@ if(BUILD_TESTING)
     COMMAND "${CMAKE_COMMAND}" -E env
       "CHECKSCUFFDATA=${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/CheckSCUFFData"
       "PATH=${CMAKE_RUNTIME_OUTPUT_DIRECTORY}:$ENV{PATH}"
-      "OMP_NUM_THREADS=2"
+      "OMP_NUM_THREADS=${SCUFF_TEST_OMP_THREADS}"
       bash "${FRESNEL_SOURCE_DIR}/TestFresnel.sh"
   )
   set_tests_properties(Fresnel PROPERTIES
@@ -151,7 +154,7 @@ if(BUILD_TESTING)
   if(Python3_Interpreter_FOUND)
     add_test(NAME TransFile
       COMMAND "${CMAKE_COMMAND}" -E env
-        "OMP_NUM_THREADS=2"
+        "OMP_NUM_THREADS=${SCUFF_TEST_OMP_THREADS}"
         "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/TestTransFile.py"
         "$<TARGET_FILE:scuff-scatter>"
@@ -163,7 +166,7 @@ if(BUILD_TESTING)
     # (upstream issue #217).
     add_test(NAME PeriodicNEQ
       COMMAND "${CMAKE_COMMAND}" -E env
-        "OMP_NUM_THREADS=2"
+        "OMP_NUM_THREADS=${SCUFF_TEST_OMP_THREADS}"
         "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/TestPeriodicNEQ.py"
         "$<TARGET_FILE:scuff-neq>"
@@ -174,7 +177,7 @@ if(BUILD_TESTING)
     # --ZParameters frequency sweep (upstream issue #231).
     add_test(NAME ScuffRF
       COMMAND "${CMAKE_COMMAND}" -E env
-        "OMP_NUM_THREADS=2"
+        "OMP_NUM_THREADS=${SCUFF_TEST_OMP_THREADS}"
         "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/TestScuffRF.py"
         "$<TARGET_FILE:scuff-rf>"
@@ -188,7 +191,7 @@ if(BUILD_TESTING)
     # (upstream issue #190).
     add_test(NAME ScuffRF190
       COMMAND "${CMAKE_COMMAND}" -E env
-        "OMP_NUM_THREADS=2"
+        "OMP_NUM_THREADS=${SCUFF_TEST_OMP_THREADS}"
         "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/TestScuffRF190.py"
         "$<TARGET_FILE:scuff-rf>"
@@ -203,7 +206,7 @@ if(BUILD_TESTING)
     # #237/#229/#180).
     add_test(NAME ScuffIntegrate
       COMMAND "${CMAKE_COMMAND}" -E env
-        "OMP_NUM_THREADS=2"
+        "OMP_NUM_THREADS=${SCUFF_TEST_OMP_THREADS}"
         "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/TestScuffIntegrate.py"
         "$<TARGET_FILE:scuff-integrate>"
