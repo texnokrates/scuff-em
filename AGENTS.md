@@ -19,6 +19,7 @@ Before doing broad codebase exploration, read [`ai_notes/README.md`](ai_notes/RE
 - Record reusable exploration findings, design decisions, assessments, gotchas, and verification results in dated markdown files (`ai_notes/<topic>-YYYY-MM-DD.md`).
 - Keep [`ai_notes/README.md`](ai_notes/README.md) organized and up-to-date whenever adding, superseding, or updating notes, and update status / "Remaining work" sections of existing notes as tasks land.
 - **Paths in notes:** prefer paths relative to this repository root so notes stay valid in clones elsewhere. When referring to files in another git repository, give the path relative to that repo's root and state where the repo can be obtained (e.g. its git remote URL). Use local absolute paths only when relative paths do not make sense.
+- **Machine-specific notes:** notes that apply to a single build machine (toolchain quirks, locally installed dependencies, per-machine build/test conventions, environment divergences) live in a per-machine subdirectory, `ai_notes/local/<machine-name>/` (e.g. `ai_notes/local/brute/`). Notes there may freely contain machine-local paths, commands, and recipes. Everything under `ai_notes/local/` is understood to be machine-local; the top-level `ai_notes/` namespace must stay machine-independent — absolute paths and machine-specific install recipes do not belong there (this strengthens the paths rule above for all top-level notes).
 - Commit note changes in the established `[ai_notes]` commit-message style.
 
 ## 2. Build, Test, and Static-Analysis Commands
