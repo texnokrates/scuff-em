@@ -110,7 +110,8 @@ Checklist *ReadChecklist(const char *FileName, int LogLevel)
      if (!strcasecmp(Tokens[0],"KEY") || !strcasecmp(Tokens[0],"DATA"))
       { 
         char *Name = Tokens[1];
-        int Column;
+        int Column = 1; /* defensive init (NanoComp commit 9c33a711); the
+                           syntax check below always assigns it */
         if ( NumTokens!=3 || sscanf(Tokens[2],"%i",&Column)!=1 )
          ErrExit("%s:%i: syntax error",FileName,LineNum);
         Column-=1;

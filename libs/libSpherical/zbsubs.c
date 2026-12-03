@@ -7100,7 +7100,7 @@ L60:
     if (fabs(*zr) > ac || fabs(*zi) > ac) {
 	goto L15;
     }
-    *zeta1r = (d__1 = log(test), abs(d__1)) * 2. + *fnu;
+    *zeta1r = (d__1 = log(test), fabs(d__1)) * 2. + *fnu;
     *zeta1i = 0.;
     *zeta2r = *fnu;
     *zeta2i = 0.;
@@ -9464,7 +9464,7 @@ L60:
 /*     TEST FOR UNDERFLOW AND OVERFLOW */
 /* ----------------------------------------------------------------------- */
 	rs1 = s1r;
-	if (abs(rs1) > *elim) {
+	if (fabs(rs1) > *elim) {
 	    goto L120;
 	}
 	if (i__ == 1) {
