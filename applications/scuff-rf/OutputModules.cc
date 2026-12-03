@@ -30,6 +30,10 @@
 #include <math.h>
 #include <time.h>
 
+#include <algorithm>
+#include <memory>
+#include <string>
+
 #include <libhrutil.h>
 #include <libhmat.h>
 #include <libscuff.h>
@@ -64,7 +68,7 @@ void GetFieldOfDrivenPorts(RWGPort **Ports, int NumPorts,
   cdouble A[3], CurlA[3], GradPhi[3];
   cdouble IZK=II*ZVAC*Omega, IZoK=II*ZVAC/Omega;
 
-  memset(EH, 0, 6*sizeof(cdouble));
+  std::fill(EH, EH+6, cdouble(0.0,0.0));
   for(nPort=0; nPort<NumPorts; nPort++)
    {
      PortCurrent=PortCurrents[nPort];
@@ -192,10 +196,10 @@ std::unique_ptr<HMatrix> RFFluxMDF(void *UserData, HMatrix *XMatrix,
 {
   static const char *DataNames[]=
    { "Ex", "Ey", "Ez", "|E|", "|H|", "Radial Poynting flux" };
-  int NumData = (sizeof(DataNames) / sizeof(DataNames[0]));
+  int NumData = static_cast<int>(std::size(DataNames));
   *pDataNames = DataNames;
 
-  RFMeshData *Data  = (RFMeshData *)UserData;
+  auto *Data        = static_cast<RFMeshData *>(UserData);
   RWGGeometry *G    = Data->G;
   HVector *KN       = Data->KN;
   cdouble Omega     = Data->Omega;
@@ -203,7 +207,9 @@ std::unique_ptr<HMatrix> RFFluxMDF(void *UserData, HMatrix *XMatrix,
   int NumPorts      = Data->NumPorts;
   cdouble *PortCurrents = Data->PortCurrents;
 
-  int NX = XMatrix->NR;
+  /* the MakeMeshPlot() convention is XMatrix(3,NX): rows are the
+     coordinate components, columns the evaluation points */
+  int NX = XMatrix->NC;
   Log("Generating FVMesh data for %i points...",NX);
 
   /***************************************************************/
@@ -222,9 +228,9 @@ std::unique_ptr<HMatrix> RFFluxMDF(void *UserData, HMatrix *XMatrix,
   auto DataMatrix=std::make_unique<HMatrix>(NX, NumData, LHM_REAL);
   DataMatrix->Zero();
   for(int nx=0; nx<NX; nx++)
-   { 
+   {
      double X[3];
-     XMatrix->GetEntriesD(nx, "0:2", X);
+     XMatrix->GetEntriesD("0:2", nx, X);
 
      cdouble EH[6], *E=EH+0, *H=EH+3;
      GetFieldOfDrivenPorts(Ports, NumPorts, PortCurrents, Omega, X, EH);
@@ -266,16 +272,17 @@ void ProcessFVMesh(RWGGeometry *G, HVector *KN, cdouble Omega,
                    RWGPort **Ports, int NumPorts, cdouble *PortCurrents,
                    const char *FVMesh, const char *FileBase)
 {
-  RFMeshData MyData, *Data = &MyData;
-  Data->G            = G;
-  Data->KN           = KN;
-  Data->Omega        = Omega;
-  Data->Ports        = Ports;
-  Data->NumPorts     = NumPorts;
-  Data->PortCurrents = PortCurrents;
+  RFMeshData MyData;
+  MyData.G            = G;
+  MyData.KN           = KN;
+  MyData.Omega        = Omega;
+  MyData.Ports        = Ports;
+  MyData.NumPorts     = NumPorts;
+  MyData.PortCurrents = PortCurrents;
 
-  char OutFileName[1000];
-  snprintf(OutFileName,1000,"%s.%s",FileBase,GetFileBase(FVMesh));
-  MakeMeshPlot(RFFluxMDF, (void *)Data, FVMesh, PPOptions, 
-               OutFileName);
+  /* MakeMeshPlot's signature is (MDFunc, UserData, MeshFile, TransFile,
+     OutFileBase, PPOptions); there is no transformation file here, and
+     MakeMeshPlot itself appends ".<MeshFileBase>" to OutFileBase. */
+  MakeMeshPlot(RFFluxMDF, &MyData, FVMesh, /*TransFile=*/nullptr,
+               FileBase, PPOptions);
 }
