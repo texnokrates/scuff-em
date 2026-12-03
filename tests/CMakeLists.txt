@@ -169,6 +169,18 @@ if(BUILD_TESTING)
         "$<TARGET_FILE:scuff-neq>"
     )
     set_tests_properties(PeriodicNEQ PROPERTIES TIMEOUT 300)
+
+    # Regression test for scuff-rf --FVMesh field patterns and the
+    # --ZParameters frequency sweep (upstream issue #231).
+    add_test(NAME ScuffRF
+      COMMAND "${CMAKE_COMMAND}" -E env
+        "OMP_NUM_THREADS=2"
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/TestScuffRF.py"
+        "$<TARGET_FILE:scuff-rf>"
+        "${PROJECT_SOURCE_DIR}/examples/YagiUdaAntennas"
+    )
+    set_tests_properties(ScuffRF PROPERTIES TIMEOUT 300)
   endif()
 endif()
 
