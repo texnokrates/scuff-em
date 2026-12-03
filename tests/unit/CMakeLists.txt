@@ -26,6 +26,15 @@ if(HAVE_LIBGMSH)
   target_link_libraries(scuff-mesh-parser-tests PRIVATE ${SCUFF_GMSH_TARGETS})
 endif()
 
+add_executable(scuff-beyn-tests
+  BeynTest.cc
+  "${PROJECT_SOURCE_DIR}/applications/scuff-spectrum/libBeyn.cc"
+)
+target_include_directories(scuff-beyn-tests PRIVATE
+  "${PROJECT_SOURCE_DIR}/applications/scuff-spectrum"
+)
+target_link_libraries(scuff-beyn-tests PRIVATE scuff scuff_common)
+
 # The geometry tests need real geometry and mesh files at run time; they
 # are copied into the build tree so the test does not depend on the
 # caller's working directory.
@@ -59,4 +68,7 @@ if(BUILD_TESTING)
   set_tests_properties(MeshParser PROPERTIES
     WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
     TIMEOUT 120)
+
+  add_test(NAME Beyn COMMAND scuff-beyn-tests)
+  set_tests_properties(Beyn PROPERTIES TIMEOUT 120)
 endif()

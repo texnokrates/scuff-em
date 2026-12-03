@@ -36,6 +36,7 @@
 #include <math.h>
 #include <stdarg.h>
 #include <fenv.h>
+#include <vector>
 
 #include <libhmat.h>
 
@@ -44,28 +45,28 @@
 /* The user's function should replace VHat with                */
 /*  Inverse[ M(z) ] * VHat.                                    */
 /***************************************************************/
-typedef void (*BeynFunction)(cdouble z, void *UserData, HMatrix *VHat, HMatrix *MVHat);
+using BeynFunction = void (*)(cdouble z, void *UserData, HMatrix *VHat, HMatrix *MVHat);
 
 /***************************************************************/
 /***************************************************************/
 /***************************************************************/
-typedef struct BeynSolver
+struct BeynSolver
 {
-   int M;   // dimension of matrices
-   int L;   // number of columns of VHat matrix
+   int M = 0;   // dimension of matrices
+   int L = 0;   // number of columns of VHat matrix
 
    std::unique_ptr<HVector> Eigenvalues, EVErrors, Residuals;
    std::unique_ptr<HMatrix> Eigenvectors;
    std::unique_ptr<HMatrix> A0, A1, A0Coarse, A1Coarse, MInvVHat;
    std::unique_ptr<HMatrix> VHat;
    std::unique_ptr<HVector> Sigma;
-   cdouble *Workspace;
+   std::vector<cdouble> Workspace;
 
- } BeynSolver;
+ };
 
 // constructor, destructor
-BeynSolver *CreateBeynSolver(int M, int L);
-void DestroyBeynSolver(BeynSolver *Solver);
+gsl::owner<BeynSolver *> CreateBeynSolver(int M, int L);
+void DestroyBeynSolver(gsl::owner<BeynSolver *> Solver);
 
 // reset the random matrix VHat used in the Beyn algorithm
 // 

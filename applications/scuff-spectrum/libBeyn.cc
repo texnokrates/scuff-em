@@ -24,9 +24,12 @@
  * Homer Reid      -- 6/2016
  *
  */
+#include <algorithm>
+#include <cmath>
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
+#include <vector>
 #include <libhrutil.h>
 #include <libhmat.h>
 
@@ -40,9 +43,9 @@ cdouble zrandN(double Sigma=1.0, double Mu=0.0)
 /***************************************************************/
 /***************************************************************/
 /***************************************************************/
-BeynSolver *CreateBeynSolver(int M, int L)
+gsl::owner<BeynSolver *> CreateBeynSolver(int M, int L)
 {
-  BeynSolver *Solver= (BeynSolver *)mallocEC(sizeof(*Solver));
+  gsl::owner<BeynSolver *> Solver = new BeynSolver();
 
   Solver->M = M;
   Solver->L = L;
@@ -70,10 +73,10 @@ BeynSolver *CreateBeynSolver(int M, int L)
   // plus 3 LxL matrices
   #define MLBUFFERS 2
   #define LLBUFFERS 3
-  size_t ML = MLMax*L, LL = L*L;
-  size_t WorkspaceSize = (MLBUFFERS*ML + LLBUFFERS*LL)*sizeof(cdouble);
- 
-  Solver->Workspace = (cdouble *)mallocEC( WorkspaceSize );
+  size_t ML = static_cast<size_t>(MLMax) * static_cast<size_t>(L);
+  size_t LL = static_cast<size_t>(L) * static_cast<size_t>(L);
+  Solver->Workspace.resize(static_cast<size_t>(MLBUFFERS) * ML
+                           + static_cast<size_t>(LLBUFFERS) * LL);
 
   return Solver;
   
@@ -82,13 +85,9 @@ BeynSolver *CreateBeynSolver(int M, int L)
 /***************************************************************/
 /***************************************************************/
 /***************************************************************/
-void DestroyBeynSolver(BeynSolver *Solver)
+void DestroyBeynSolver(gsl::owner<BeynSolver *> Solver)
 {
-  /* member matrices/vectors free through their unique_ptrs; note the
-     previous hand-written version leaked Solver->Residuals          */
-
-  free(Solver->Workspace);
-
+  /* member matrices/vectors and Workspace free automatically */
   delete Solver;
 }
 
@@ -120,9 +119,11 @@ int ProcessAMatrices(BeynSolver *Solver, BeynFunction UserFunc, void *UserData,
   int L          = Solver->L;
   HVector *Sigma = Solver->Sigma.get();
 
-  cdouble *MLBuffers[2], *LLBuffers[3];
-  int ML = M*L, LL=L*L;
-  MLBuffers[0] = Solver->Workspace;
+  cdouble *MLBuffers[2] = {nullptr, nullptr};
+  cdouble *LLBuffers[3] = {nullptr, nullptr, nullptr};
+  size_t ML = static_cast<size_t>(M) * static_cast<size_t>(L);
+  size_t LL = static_cast<size_t>(L) * static_cast<size_t>(L);
+  MLBuffers[0] = Solver->Workspace.data();
   MLBuffers[1] = MLBuffers[0] + ML;
   LLBuffers[0] = MLBuffers[1] + ML;
   LLBuffers[1] = LLBuffers[0] + LL;
@@ -134,8 +135,8 @@ int ProcessAMatrices(BeynSolver *Solver, BeynFunction UserFunc, void *UserData,
  
   // A0 -> V0Full * Sigma * W0TFull' 
   Log(" Beyn: computing SVD...");
-  HMatrix V0Full(M,L,LHM_COMPLEX,(void *)MLBuffers[0]);
-  HMatrix W0TFull(L,L,LHM_COMPLEX,(void *)LLBuffers[0]);
+  HMatrix V0Full(M, L, LHM_COMPLEX, static_cast<void *>(MLBuffers[0]));
+  HMatrix W0TFull(L, L, LHM_COMPLEX, static_cast<void *>(LLBuffers[0]));
   A0->SVD(*Sigma, V0Full, W0TFull);
 
   // compute effective rank K (number of eigenvalue candidates)
@@ -148,6 +149,8 @@ int ProcessAMatrices(BeynSolver *Solver, BeynFunction UserFunc, void *UserData,
   Log(" Beyn: %i/%i relevant singular values",K,L);
   if (K==0)
    { Warn("no singular values found in Beyn eigensolver");
+     Eigenvalues->Zero();
+     if (Eigenvectors) Eigenvectors->Zero();
      return 0;
    }
 
@@ -183,11 +186,20 @@ int ProcessAMatrices(BeynSolver *Solver, BeynFunction UserFunc, void *UserData,
  
   Eigenvalues->Zero();
   if (Eigenvectors) Eigenvectors->Zero();
-  int KRetained=0;
+
+  struct ModeCandidate
+  {
+    cdouble z = 0.0;
+    double Residual = 0.0;
+    int Col = 0;
+  };
+  std::vector<ModeCandidate> Retained;
+  Retained.reserve(static_cast<size_t>(K));
+
   for(int k=0; k<K; k++)
    { 
      cdouble  z = z0 + Lambda.GetEntry(k);
-     cdouble *V = (cdouble *)V0S.GetColumnPointer(k);
+     cdouble *V = static_cast<cdouble *>(V0S.GetColumnPointer(k));
 
      double Residual=0.0;
      if (ResTol>0.0)
@@ -199,12 +211,25 @@ int ProcessAMatrices(BeynSolver *Solver, BeynFunction UserFunc, void *UserData,
       }
      if (ResTol>0.0 && Residual>ResTol) continue;
 
-    Eigenvalues->SetEntry(KRetained, z);
-    if (Eigenvectors) 
-     { Eigenvectors->SetEntries(":", KRetained, V);
-       Solver->Residuals->SetEntry(KRetained,Residual);
-     }
-    KRetained++;
+     Retained.push_back({z, Residual, k});
+   }
+
+  // Sort retained eigenpairs deterministically by (Re(z), Im(z)) so output
+  // ordering does not depend on zgeev_'s arbitrary eigenvalue return order.
+  std::sort(Retained.begin(), Retained.end(),
+            [](const ModeCandidate &A, const ModeCandidate &B) {
+              if (real(A.z) != real(B.z)) return real(A.z) < real(B.z);
+              return imag(A.z) < imag(B.z);
+            });
+
+  int KRetained = static_cast<int>(Retained.size());
+  for(int k=0; k<KRetained; k++)
+   { Eigenvalues->SetEntry(k, Retained[k].z);
+     if (Eigenvectors)
+      { cdouble *V = static_cast<cdouble *>(V0S.GetColumnPointer(Retained[k].Col));
+        Eigenvectors->SetEntries(":", k, V);
+        Solver->Residuals->SetEntry(k, Retained[k].Residual);
+      }
    }
   return KRetained;
 }
@@ -275,12 +300,50 @@ int BeynSolve(BeynSolver *Solver,
   int K       = ProcessAMatrices(Solver, UserFunc, UserData, A0,       A1,       z0, Eigenvalues, Eigenvectors);
   int KCoarse = ProcessAMatrices(Solver, UserFunc, UserData, A0Coarse, A1Coarse, z0, EVErrors);
   Log("{K,KCoarse}={%i,%i}",K,KCoarse);
-  for(int k=0; k<EVErrors->N && k<Eigenvalues->N; k++)
-   { EVErrors->ZV[k] -= Eigenvalues->ZV[k];
-     EVErrors->ZV[k] = cdouble( fabs(real(EVErrors->ZV[k])),
-                                fabs(imag(EVErrors->ZV[k]))
-                              );
+
+  // Match fine and coarse eigenvalues 1-to-1 by nearest distance rather than
+  // subtracting by index: zgeev_ returns eigenvalues in arbitrary order and
+  // KCoarse may differ from K.
+  std::vector<cdouble> CoarseEVs(static_cast<size_t>(KCoarse));
+  for(int kc=0; kc<KCoarse; kc++)
+   CoarseEVs[kc] = EVErrors->GetEntry(kc);
+  EVErrors->Zero();
+
+  struct EVPair
+  {
+    double Dist = 0.0;
+    int FineIdx = 0;
+    int CoarseIdx = 0;
+  };
+  std::vector<EVPair> Pairs;
+  Pairs.reserve(static_cast<size_t>(K) * static_cast<size_t>(KCoarse));
+  for(int kf=0; kf<K; kf++)
+   for(int kc=0; kc<KCoarse; kc++)
+    Pairs.push_back({std::abs(Eigenvalues->GetEntry(kf) - CoarseEVs[kc]), kf, kc});
+
+  std::sort(Pairs.begin(), Pairs.end(),
+            [](const EVPair &A, const EVPair &B) {
+              if (A.Dist != B.Dist) return A.Dist < B.Dist;
+              if (A.FineIdx != B.FineIdx) return A.FineIdx < B.FineIdx;
+              return A.CoarseIdx < B.CoarseIdx;
+            });
+
+  std::vector<bool> MatchedFine(static_cast<size_t>(K), false);
+  std::vector<bool> MatchedCoarse(static_cast<size_t>(KCoarse), false);
+  for(const EVPair &P : Pairs)
+   { if (MatchedFine[P.FineIdx] || MatchedCoarse[P.CoarseIdx]) continue;
+     MatchedFine[P.FineIdx]     = true;
+     MatchedCoarse[P.CoarseIdx] = true;
+     cdouble Diff = CoarseEVs[P.CoarseIdx] - Eigenvalues->GetEntry(P.FineIdx);
+     EVErrors->SetEntry(P.FineIdx, cdouble(std::abs(real(Diff)), std::abs(imag(Diff))));
    }
+
+  // Unmatched fine eigenvalues (when KCoarse < K) fall back to 100% uncertainty.
+  for(int kf=0; kf<K; kf++)
+   if (!MatchedFine[kf])
+    { cdouble Fine = Eigenvalues->GetEntry(kf);
+      EVErrors->SetEntry(kf, cdouble(std::abs(real(Fine)), std::abs(imag(Fine))));
+    }
 
   /***************************************************************/
   /***************************************************************/
