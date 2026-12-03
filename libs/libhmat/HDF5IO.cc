@@ -184,6 +184,12 @@ void HMatrix::CloseHDF5Context(void *pHC)
 /*                                                                         */
 /*   4. in all cases, StorageType and RealComplex are written to the HDF5  */
 /*      file as integer attributes associated with the dataset.            */
+/*                                                                         */
+/*   5. if the matrix has been LU-factorized (LUFactorize() called), the   */
+/*      pivot array is written to an auxiliary dataset named               */
+/*      <Name>_ipiv.  Importing such a dataset restores the factorized     */
+/*      state, i.e. the imported matrix may be passed directly to          */
+/*      LUSolve()/LUInvert() without re-factorizing.                       */
 /***************************************************************************/
 void HMatrix::ExportToHDF5(void *pHC, const char *format, ...)
 { 
@@ -236,8 +242,24 @@ void HMatrix::ExportToHDF5(void *pHC, const char *format, ...)
   /*--------------------------------------------------------------*/
   H5LTset_attribute_int(HC->file_id, Name, "Storage_Type", &StorageType, 1);
   H5LTset_attribute_int(HC->file_id, Name, "RealComplex", &RealComplex, 1);
-  
-} 
+
+  /*--------------------------------------------------------------*/
+  /*- if the matrix has been LU-factorized, write the pivot array */
+  /*- to an auxiliary dataset so that the factorized state        */
+  /*- survives export/import: an HMatrix imported from such a     */
+  /*- file may be passed directly to LUSolve()/LUInvert()         */
+  /*--------------------------------------------------------------*/
+  if (ipiv)
+   {
+     char FullName[1020]={0};
+     snprintf(FullName,1020,"%s_ipiv",Name);
+     hsize_t ipivDims[1]={ static_cast<hsize_t>(NR) };
+     Status=H5LTmake_dataset_int(HC->file_id, FullName, 1, ipivDims, ipiv);
+     if (Status!=0)
+      ErrExit("%s:%i: error writing dataset %s",__FILE__,__LINE__,FullName);
+   };
+
+}
 
 /***************************************************************/
 /* alternative version of ExportToHDF5 that creates an HDF5    */
@@ -393,11 +415,40 @@ void HMatrix::ImportFromHDF5(const char *FileName, const char *Name, bool Init)
    };
 
   /*--------------------------------------------------------------*/
+  /*- restore the LU pivot array if the file contains one, i.e.   */
+  /*- if the exported matrix had been LU-factorized; the imported */
+  /*- matrix may then be passed directly to LUSolve()/LUInvert()  */
+  /*--------------------------------------------------------------*/
+  char ipivName[1020]={0};
+  snprintf(ipivName,1020,"%s_ipiv",Name);
+  if ( H5LTfind_dataset(file_id, ipivName) > 0 )
+   {
+     H5T_class_t ipivClass=H5T_NO_CLASS;
+     size_t ipivTypeSize=0;
+     hsize_t ipivDims[1]={0};
+     if ( H5LTget_dataset_info(file_id, ipivName, ipivDims, &ipivClass, &ipivTypeSize)<0
+          || ipivDims[0] != static_cast<hsize_t>(NR) )
+      { ErrMsg=vstrdup("file %s: dataset %s has wrong size for %ix%i matrix",FileName,ipivName,NR,NC);
+        H5Fclose(file_id);
+        return;
+      };
+     if (ipiv) free(ipiv); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory) -- drop pivots of a previous in-memory factorization before overwriting (direct ImportFromHDF5 callers may skip ReadFromFile's reset)
+     ipiv=static_cast<int *>(mallocEC(NR*sizeof(int)));
+     if (H5LTread_dataset_int(file_id, ipivName, ipiv)<0)
+      { free(ipiv); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory) -- releasing the failed ipiv read; raw-pointer member is legacy by design
+        ipiv=nullptr;
+        ErrMsg=vstrdup("file %s: error reading dataset %s",FileName,ipivName);
+        H5Fclose(file_id);
+        return;
+      };
+   };
+
+  /*--------------------------------------------------------------*/
   /*- close up the data file -------------------------------------*/
   /*--------------------------------------------------------------*/
   H5Fclose(file_id);
-  
-}  
+
+}
 
 /***************************************************************/
 /* Export an HVector to an HDF5 file                           */

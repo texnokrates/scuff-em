@@ -11,10 +11,15 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <string>
 
 #include "libhrutil.h"
 #include "libhmat.h"
+
+#ifdef HAVE_CONFIG_H
+#  include "config.h"
+#endif
 
 namespace {
 
@@ -386,6 +391,156 @@ struct TestCase
   void (*Function)();
 };
 
+#ifdef HAVE_HDF5
+/* GeometryTest.cc-style ErrExit interception: the handler throws, letting
+   the test verify that operations fail cleanly rather than aborting the
+   test binary. */
+struct ErrExitCaught
+{
+  std::string Message;
+};
+
+void ThrowOnErrExit(const char *Message, void * /*UserData*/)
+{
+  throw ErrExitCaught{Message ? Message : ""};
+}
+
+bool ExpectErrExit(const std::function<void()> &Func, const char *ExpectedSubstr)
+{
+  SetErrExitHandler(ThrowOnErrExit, nullptr);
+  bool Caught = false;
+  try
+   { Func(); }
+  catch (const ErrExitCaught &E)
+   { Caught = true;
+     if (std::strstr(E.Message.c_str(), ExpectedSubstr) == nullptr)
+      std::fprintf(stderr, "FAIL: ErrExit message \"%s\" lacks \"%s\"\n",
+                   E.Message.c_str(), ExpectedSubstr);
+   }
+  SetErrExitHandler(nullptr, nullptr);
+  return Caught;
+}
+
+/* Round trip of LU-factorized HMatrices through HDF5 (upstream issue #47):
+   ExportToHDF5 must persist the LU pivot array so that an imported matrix
+   can be passed directly to LUSolve()/LUInvert() without a fresh
+   LUFactorize(), for all storage types LUFactorize() supports. */
+void TestHMatrixLUHDF5RoundTrip()
+{
+  constexpr int N = 7;
+  constexpr int NRHS = 3;
+  const char *TestFile = "scuff_unit_luhdf5.hdf5";
+
+  void *HC = HMatrix::OpenHDF5Context("%s", TestFile);
+  CHECK(HC != nullptr);
+
+  /* factorize one matrix per storage type and export each; the exported
+     entries are the LU factors themselves, so the pivots are what make
+     the factorized state usable after import */
+  HMatrix AReal(N, N, LHM_REAL);
+  for (int r = 0; r < N; r++)
+   for (int c = 0; c < N; c++)
+    AReal.SetEntry(r, c, (r == c ? 6.0 : 0.25 * (r - 2.0 * c)));
+  {
+    HMatrix LU(N, N, LHM_REAL);
+    LU.Copy(&AReal);
+    CHECK(LU.LUFactorize() == 0);
+    LU.ExportToHDF5(HC, "MReal");
+  }
+
+  HMatrix AComplex(N, N, LHM_COMPLEX);
+  for (int r = 0; r < N; r++)
+   for (int c = 0; c < N; c++)
+    AComplex.SetEntry(r, c, cdouble(r == c ? 5.0 : 0.2 * (r - c),
+                                    0.4 * r - 0.1 * c - (r == c ? 0.0 : 1.0)));
+  {
+    HMatrix LU(N, N, LHM_COMPLEX);
+    LU.Copy(&AComplex);
+    CHECK(LU.LUFactorize() == 0);
+    LU.ExportToHDF5(HC, "MComplex");
+  }
+
+  HMatrix ASymReal(N, N, LHM_REAL, LHM_SYMMETRIC);
+  for (int r = 0; r < N; r++)
+   for (int c = 0; c < N; c++)
+    ASymReal.SetEntry(r, c, (r == c ? 7.0 : 1.0 / (1.0 + std::abs(r - c))));
+  {
+    HMatrix LU(N, N, LHM_REAL, LHM_SYMMETRIC);
+    LU.Copy(&ASymReal);
+    CHECK(LU.LUFactorize() == 0);
+    LU.ExportToHDF5(HC, "MSymReal");
+  }
+
+  HMatrix AHermComplex(N, N, LHM_COMPLEX, LHM_HERMITIAN);
+  for (int r = 0; r < N; r++)
+   for (int c = 0; c < N; c++)
+    AHermComplex.SetEntry(r, c,
+     (r == c ? cdouble(8.0 + 0.1 * r, 0.0)
+             : cdouble(1.0 / (1.0 + std::abs(r - c)), (r < c ? 0.3 : -0.3))));
+  {
+    HMatrix LU(N, N, LHM_COMPLEX, LHM_HERMITIAN);
+    LU.Copy(&AHermComplex);
+    CHECK(LU.LUFactorize() == 0);
+    LU.ExportToHDF5(HC, "MHermComplex");
+  }
+
+  /* a never-factorized matrix, for the negative check below */
+  {
+    HMatrix Plain(N, N, LHM_REAL);
+    Plain.SetEntry(0, 0, 2.0);
+    Plain.ExportToHDF5(HC, "MPlain");
+  }
+
+  HMatrix::CloseHDF5Context(HC);
+
+  /* importing each factorized matrix must restore the pivots, so that
+     LUSolve() on an arbitrary RHS reproduces A^{-1} * B without
+     re-factorization */
+  HMatrix *AMatrices[4] = {&AReal, &AComplex, &ASymReal, &AHermComplex};
+  const char *Names[4] = {"MReal", "MComplex", "MSymReal", "MHermComplex"};
+  for (int nm = 0; nm < 4; nm++)
+   {
+     HMatrix *A = AMatrices[nm];
+     HMatrix M(TestFile, LHM_HDF5, Names[nm]);
+     CHECK(M.ErrMsg == nullptr);
+     CHECK(M.NR == N && M.NC == N);
+
+     HMatrix B(N, NRHS, A->RealComplex);
+     for (int r = 0; r < N; r++)
+      for (int c = 0; c < NRHS; c++)
+       B.SetEntry(r, c, cdouble(1.0 + 0.25 * r - 0.5 * c,
+                                0.5 * r - 0.75 * c));
+     HMatrix X(N, NRHS, A->RealComplex);
+     X.Copy(&B);
+     CHECK(M.LUSolve(&X) == 0);
+
+     /* residual || A*X - B || must vanish; use GetEntry, which works for
+        normal and packed storage alike */
+     double MaxResidual = 0.0;
+     for (int r = 0; r < N; r++)
+      for (int c = 0; c < NRHS; c++)
+       { cdouble Val = 0.0;
+         for (int k = 0; k < N; k++)
+          Val += A->GetEntry(r, k) * X.GetEntry(k, c);
+         MaxResidual = std::fmax(MaxResidual,
+                                 std::abs(Val - B.GetEntry(r, c)));
+       }
+     CHECK(MaxResidual < 1.0e-8);
+   }
+
+  /* the never-factorized matrix must still refuse LUSolve() after import */
+  {
+    HMatrix M(TestFile, LHM_HDF5, "MPlain");
+    CHECK(M.ErrMsg == nullptr);
+    HMatrix X(N, N, LHM_REAL);
+    CHECK(ExpectErrExit([&M, &X]() { M.LUSolve(&X); },
+                        "LUFactorize() must be called before LUSolve()"));
+  }
+
+  std::remove(TestFile);
+}
+#endif /* HAVE_HDF5 */
+
 } // namespace
 
 int main()
@@ -398,6 +553,9 @@ int main()
     {"hmatrix sort", TestHMatrixSort},
     {"hmatrix text IO", TestHMatrixTextIO},
     {"hmatrix SVD and workspaces", TestHMatrixSVDAndWorkspaces},
+#ifdef HAVE_HDF5
+    {"hmatrix LU HDF5 round trip", TestHMatrixLUHDF5RoundTrip},
+#endif
   };
 
   for (const TestCase &Test : Tests)

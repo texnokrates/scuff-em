@@ -359,7 +359,10 @@ class HMatrix
    void Apply(HVector *X, HVector *Y, char Trans=0);
    
    /** routines for LU-factorizing, solving, inverting
-       (xgetrf, xgetrs, xgetri)
+       (xgetrf, xgetrs, xgetri).  The factorized state -- the factorized
+       matrix entries plus the pivot array -- survives HDF5 export/import:
+       a matrix exported after LUFactorize() may be imported and passed
+       directly to LUSolve()/LUInvert().
     */
    int LUFactorize();
    int LUSolve(HVector *X);
