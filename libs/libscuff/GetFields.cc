@@ -152,6 +152,10 @@ void RWGGeometry::GetRFMatrix(cdouble Omega, double *kBloch0,
                               HMatrix *XMatrix, HMatrix &RFMatrix,
                               bool MinuskBloch, int ColumnOffset)
 {
+  if ( LBasis!=nullptr && kBloch0==nullptr )
+   ErrExit("%s:%i: Bloch wavevector must be specified for PBC geometries",
+           __FILE__,__LINE__);
+
   double *kBloch=kBloch0;
   double kBlochBuffer[3];
   if (kBloch && MinuskBloch)

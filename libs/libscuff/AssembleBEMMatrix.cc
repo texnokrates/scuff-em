@@ -359,6 +359,10 @@ void RWGGeometry::AssembleBEMMatrixBlock(int nsa, int nsb,
   if (TransposeAccelerator)
    ErrExit("%s:%i: TransposeAccelerator not implemented",__FILE__,__LINE__);
 
+  if ( LBasis!=nullptr && kBloch==nullptr )
+   ErrExit("%s:%i: Bloch wavevector must be specified for PBC geometries",
+           __FILE__,__LINE__);
+
   if (    nsa==nsb
        && GradM==nullptr
        && TBlockCacheOp(TBCOP_READ, this, nsa, Omega, kBloch, M, RowOffset, ColOffset)
