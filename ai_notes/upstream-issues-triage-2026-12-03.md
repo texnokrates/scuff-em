@@ -10,9 +10,9 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 
 | Status | Issues |
 |---|---|
-| **Fixed in our fork** | #250/#184 (GMSH MSH v4), #246 (`scuff-integrate` `.SRFlux` `DataColumn 0`) |
+| **Fixed in our fork** | #250/#184 (GMSH MSH v4), #246 (`scuff-integrate` `.SRFlux` `DataColumn 0`), #245 (`--TransFile` in `scuff-scatter` & `scuff-ldos`) |
 | **Partially addressed in our fork** | #22 (PFT unit tests), #18 (const-correctness), #141 (`scuff-tmatrix` factor/units) |
-| **Reproduced / Confirmed still present** | #245, #232, #231, #217, #117, #236/#211/#145, #190, #98, #47 |
+| **Reproduced / Confirmed still present** | #232, #231, #217, #117, #236/#211/#145, #190, #98, #47 |
 | **Not yet tested (nontrivial / needs full repro)** | #247, #243, #237/#229/#180, #234, #218, #208, #171, #155, #144, #139, #130, #120, #115, #96, #82, #64, #58, #57, #54, #29, #24 |
 | **Open functionality gaps** | #173, #143, #44/#38 |
 
@@ -31,17 +31,23 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 - **Status:** **FIXED** in commit `041a9579` (`[scuff-neq,scuff-integrate] Migrate to typed CLI11 options`), where `DataColumns` in `applications/scuff-neq/scuff-integrate.cc` (lines 280–308) was converted from a fixed-size C array with manual count tracking to `std::vector<int>` populated via `push_back()` and `NumData = DataColumns.size()`.
 - **Note:** A minor bounds-check typo remains at `applications/scuff-neq/scuff-integrate.cc:364` (`DataColumns[nd] <= NR` checks row count instead of column count `NC`).
 
+### #245 — Non-physical results with geometric transformations (`TransFile`) in `scuff-scatter`
+- **Link:** <https://github.com/HomerReid/scuff-em/issues/245>
+- **Summary:** Using `--TransFile` in `scuff-scatter` for two side-by-side spheres produced asymmetric and **negative** absorbed power on `Sphere2`, even for `TRANS Default` (identity transform) and rigid-body translation of both spheres.
+- **Root causes & fixes (2026-12-03):**
+  1. `applications/scuff-scatter/scuff-scatter.cc` stamped lower off-diagonal BEM blocks with `M->InsertBlockAdjoint(...)` (conjugate transpose) instead of `M->InsertBlockTranspose(...)` (non-conjugate transpose) when `NumTransformations > 1`, corrupting the complex-symmetric real-frequency BEM matrix.
+  2. When `--TransFile` had a single entry (`NumTransformations == 1`), `G->AssembleBEMMatrix` ran *before* `G->Transform`.
+  3. Diagonal-block reuse + symmetric off-diagonal mirroring was also applied unconditionally even for periodic geometries (`LDim > 0`, where `kBloch != 0` breaks symmetry and rotations change diagonal blocks), substrates, MMJs, and `SCUFF_MATRIX_2018`; now gated on `ReuseDiagonalBlocks` with full `G->AssembleBEMMatrix` fallback after `G->Transform`.
+  4. When `!NeedIncidentField` (e.g. `--HDF5File` export), `continue` skipped `G->UnTransform()`, accumulating transforms across iterations.
+  5. Fixed the identical copy-pasted `InsertBlockAdjoint` / single-transform / `ReuseDiagonalBlocks` bugs in `applications/scuff-ldos/GetLDOS.cc`, along with a heap buffer overflow in `applications/scuff-ldos/scuff-ldos.cc` (`FDim` omitted `* Data->NumTransforms`) and a missing `WhichTransform` offset in `WriteData` (`applications/scuff-ldos/GetLDOS.cc`).
+- **Verification:** On the `Sphere_138.msh` repro, `Sphere1` PAbs = `6.972421e-05` and `Sphere2` PAbs = `6.960576e-05` now match the no-`--TransFile` baseline to all printed digits for both `Default` and `1.0`. Automated CTest regression added in `tests/TestTransFile.py` (`TransFile`).
+- **Separate pre-existing findings uncovered during investigation (not changed here to avoid disturbing `tests/Mie`):**
+  - `SCUFF_EMTPFTI_EHDERIVATIVES2` (`libs/libscuff/EMTPFT.cc:336-364`, default EMTPFT method) leaves `Args->XTorque` at `{0,0,0}` (mismatching `ExtinctionPFTIntegrand`'s `G->Surfaces[ns]->Origin` under translations), leaves `PFT_XTORQUE2..PFT_ZTORQUE2` and index `16` uninitialized, and zeroes reverse-pair torques `11..15` (so `EMTPFT` torques break translation invariance and two-body symmetry, though `DSIPFT` torques are clean; `tests/Mie/reference/LossySphere_327.EMTPFT` currently bakes in method-1 `Tz`).
+  - `ComputeFIBBIData` triggers UBSan (`load of value ..., which is not a valid value for type 'bool'`) at `libs/libscuff/GCMatrixElements.cc:120`.
+
 ---
 
 ## 2. Bugs Confirmed / Reproduced on Current Branch (`oc`)
-
-### #245 — Non-physical results with geometric transformations (`TransFile`) in `scuff-scatter`
-- **Link:** <https://github.com/HomerReid/scuff-em/issues/245>
-- **Summary:** Using `--TransFile` in `scuff-scatter` for two side-by-side spheres produces asymmetric and **negative** absorbed power on `Sphere2`, even for `TRANS Default` (identity transform) and rigid-body translation of both spheres.
-- **Repro:** Two identical `Sphere_138.msh` gold spheres at `DISPLACED -1.5 0 0` and `DISPLACED 1.5 0 0`, `--Omega 1.1 --pwDirection 0 0 1 --pwPolarization 1 0 0 --PFTFile ...`, with `TRANS Default` and `TRANS 1.0 OBJECT Sphere1 DISP 0 1 0 OBJECT Sphere2 DISP 0 1 0`.
-- **Observed on `oc`:** **REPRODUCED.**
-  - Without `--TransFile`: `Sphere1` PAbs = `6.972421e-05`, `Sphere2` PAbs = `6.960576e-05`.
-  - With `--TransFile`: `Sphere1` PAbs = `6.946880e-05`, `Sphere2` PAbs = **`-6.392526e-04`** (both `Default` and `1.0`).
 
 ### #232 — Wrong `PFTFile` / `EMTPFTFile` when using `scuff-scatter` with multiple incident fields
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/232>
