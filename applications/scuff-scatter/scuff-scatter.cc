@@ -436,16 +436,23 @@ int main(int argc, char *argv[])
    HDF5Context=HMatrix::OpenHDF5Context(HDF5File.c_str());
 
   /*******************************************************************/
-  /* if we have more than one geometrical transformation,            */
+  /* if we have more than one geometrical transformation and the     */
+  /* diagonal BEM blocks are invariant under rigid surface motions   */
+  /* (compact free-space geometry without substrates/MMJs),          */
   /* allocate storage for BEM matrix blocks.  the owner vectors      */
   /* hold every allocated block; the view vectors include the        */
   /* mate-aliased entries, which point at another surface's block    */
   /* and are not owned.                                              */
   /*******************************************************************/
+  bool ReuseDiagonalBlocks = (    NumTransformations > 1
+                               && G->LDim == 0
+                               && G->Substrate == nullptr
+                               && !(G->UseHRWGFunctions && G->NumMMJs > 0)
+                               && !CheckEnv("SCUFF_MATRIX_2018") );
   std::vector<std::unique_ptr<HMatrix>> TBlockOwner, UBlockOwner;
   std::vector<HMatrix *> TBlocks, UBlocks;
   int NS=G->NumSurfaces;
-  if (NumTransformations>1)
+  if (ReuseDiagonalBlocks)
    { int NADB = NS*(NS-1)/2; // number of above-diagonal blocks
      TBlocks.resize(NS, nullptr);
      UBlocks.resize(NADB, nullptr);
@@ -494,28 +501,27 @@ int main(int argc, char *argv[])
       };
 
      /*******************************************************************/
-     /* if we have more than one transformation, pre-assemble diagonal  */
-     /* matrix blocks at this frequency; otherwise just assemble the    */
-     /* whole matrix                                                    */
+     /* if reusing diagonal blocks across transformations, pre-assemble */
+     /* them once at this frequency; otherwise assemble the full matrix */
+     /* inside the transformation loop after G->Transform().            */
      /*******************************************************************/
-     if (NumTransformations==1)
-      G->AssembleBEMMatrix(Omega, kBloch, *M);
-     else
-      for(int ns=0; ns<G->NumSurfaces; ns++)
-       if (G->Mate[ns]==-1)
-        G->AssembleBEMMatrixBlock(ns, ns, Omega, kBloch, TBlocks[ns]);
+     if (ReuseDiagonalBlocks)
+      { for(int ns=0; ns<G->NumSurfaces; ns++)
+         if (G->Mate[ns]==-1)
+          G->AssembleBEMMatrixBlock(ns, ns, Omega, kBloch, TBlocks[ns]);
 
-     /*******************************************************************/
-     /* dump the scuff cache to a cache storage file if requested. note */
-     /* we do this only once per execution of the program, after the    */
-     /* assembly of the diagonal BEM matrix blocks at first frequency,  */
-     /* since at that point all cache elements that are to be computed  */
-     /* will have been computed and the cache will not grow any further */
-     /* for the rest of the program run.                                */
-     /*******************************************************************/
-     if ( !WriteCache.empty() )
-      { StoreCache( WriteCache.c_str() );
-        WriteCache.clear();
+        /*******************************************************************/
+        /* dump the scuff cache to a cache storage file if requested. note */
+        /* we do this only once per execution of the program, after the    */
+        /* assembly of the diagonal BEM matrix blocks at first frequency,  */
+        /* since at that point all cache elements that are to be computed  */
+        /* will have been computed and the cache will not grow any further */
+        /* for the rest of the program run.                                */
+        /*******************************************************************/
+        if ( !WriteCache.empty() )
+         { StoreCache( WriteCache.c_str() );
+           WriteCache.clear();
+         };
       };
 
      /*******************************************************************/
@@ -532,9 +538,10 @@ int main(int argc, char *argv[])
          };
 
         /*******************************************************************/
-        /* assemble and insert off-diagonal blocks as necessary ************/
+        /* assemble the BEM matrix (reusing diagonal blocks when valid,    */
+        /* otherwise assembling the full transformed matrix)               */
         /*******************************************************************/
-        if (NumTransformations>1)
+        if (ReuseDiagonalBlocks)
          { for(int ns=0, nb=0; ns<G->NumSurfaces; ns++)
             for(int nsp=ns+1; nsp<G->NumSurfaces; nsp++, nb++)
              G->AssembleBEMMatrixBlock(ns, nsp, Omega, kBloch, UBlocks[nb]);
@@ -545,8 +552,15 @@ int main(int argc, char *argv[])
               for(int nsp=ns+1; nsp<G->NumSurfaces; nsp++, nb++)
                { int ColOffset=G->BFIndexOffset[nsp];
                  M->InsertBlock(UBlocks[nb], RowOffset, ColOffset);
-                 M->InsertBlockAdjoint(UBlocks[nb], ColOffset, RowOffset);
+                 M->InsertBlockTranspose(UBlocks[nb], ColOffset, RowOffset);
                };
+            };
+         }
+        else
+         { G->AssembleBEMMatrix(Omega, kBloch, *M);
+           if ( !WriteCache.empty() )
+            { StoreCache( WriteCache.c_str() );
+              WriteCache.clear();
             };
          };
 
@@ -562,7 +576,9 @@ int main(int argc, char *argv[])
         /* bother LU-factorizing the matrix or assembling the RHS vector. **/
         /*******************************************************************/
         if ( !NeedIncidentField )
-         continue;
+         { G->UnTransform();
+           continue;
+         };
 
         /*******************************************************************/
         /* LU-factorize the BEM matrix to prepare for solving scattering   */
