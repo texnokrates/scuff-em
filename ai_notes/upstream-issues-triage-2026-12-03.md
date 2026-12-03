@@ -10,9 +10,9 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 
 | Status | Issues |
 |---|---|
-| **Fixed in our fork** | #250/#184 (GMSH MSH v4), #246 (`scuff-integrate` `.SRFlux` `DataColumn 0`), #245 (`--TransFile` in `scuff-scatter` & `scuff-ldos`), #217 (`LATTICE` in `scuff-neq` + periodic `libscuff`/`libTriInt` fixes), #231 (`scuff-rf` `--FVMesh`), #190 (`scuff-rf` port files), #237/#229/#180 (`scuff-integrate` `.SIFlux` integration) |
+| **Fixed in our fork** | #250/#184 (GMSH MSH v4), #246 (`scuff-integrate` `.SRFlux` `DataColumn 0`), #245 (`--TransFile` in `scuff-scatter` & `scuff-ldos`), #217 (`LATTICE` in `scuff-neq` + periodic `libscuff`/`libTriInt` fixes), #231 (`scuff-rf` `--FVMesh`), #190 (`scuff-rf` port files), #237/#229/#180 (`scuff-integrate` `.SIFlux` integration), #47 (LU-factorized `HMatrix` HDF5 round trip) |
 | **Partially addressed in our fork** | #22 (PFT unit tests), #18 (const-correctness), #141 (`scuff-tmatrix` factor/units) |
-| **Reproduced / Confirmed still present** | #232, #117, #236/#211/#145, #98, #47 |
+| **Reproduced / Confirmed still present** | #232, #117, #236/#211/#145, #98 |
 | **Not yet tested (nontrivial / needs full repro)** | #247, #243, #234, #218, #208, #171, #155, #144, #139, #130, #120, #115, #96, #82, #64, #58, #57, #54, #29, #24 |
 | **Open functionality gaps** | #173, #143, #44/#38 |
 
@@ -113,6 +113,12 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 - The NanoComp fork (`https://github.com/NanoComp/scuff-em.git`, branch `master`) contains 15 commits by Steven G. Johnson dated 2024-10-17 since the 2018 merge-base `9c6d0cb7`; five of them are cherry-picks of our own 2019–2020 commits (already in `oc`, often in better form — e.g. their GetYlm copy still has `m%1` where our fix uses `m%2`).
 - Applied from their sweep: the `abs()`→`fabs()` double-truncation fixes in `libs/libSpherical/zbsubs.c` (their commit `dc84dd1e`, our backlog item M-14 in `ai_notes/c++23-migration-plan-2026-10-26.md`) and the defensive `int Column = 1` in `tests/CheckSCUFFData.cc` (their `9c33a711`). Their other fixes (`libhmat` `DoDot` `A->N != B->N`, `!OmegaKBPoints` precedence, `AnalyticalDGFs` parenthesization) were already present on `oc`.
 - NanoComp has **no** fixes for #237/#229/#180 (the affected files are byte-identical to the 2018 upstream merge-base); their branch also carries wholesale CRLF churn, so fixes were re-applied by hand rather than cherry-picked.
+
+### #47 — `HMatrix::LUSolve()` for an already-factorized `HMatrix` imported from HDF5
+- **Link:** <https://github.com/HomerReid/scuff-em/issues/47>
+- **Summary:** Importing an already-LU-factorized `HMatrix` from HDF5 still required calling `LUFactorize()` before `LUSolve()`: `LUFactorize()` stores the pivot permutation in the `ipiv` member, `LUSolve()`/`LUInvert()` abort with "LUFactorize() must be called before LUSolve()" whenever `ipiv == nullptr`, and the `ipiv` array was not persisted by `ExportToHDF5()` — so the factorized state was unrecoverable from the file, and round-tripping an expensive factorization (e.g. BEM matrices reused across solves) was impossible.
+- **Root cause & fix (2026-12-03):** `HMatrix::ExportToHDF5()` (`libs/libhmat/HDF5IO.cc`) wrote only the matrix entries; it now additionally writes the `NR`-entry pivot array to an auxiliary dataset `<Name>_ipiv` whenever `ipiv != nullptr`, and `ImportFromHDF5()` restores it after reading the matrix data (with the dataset size checked against `NR`; wrong-size or unreadable `_ipiv` datasets set `ErrMsg` rather than silently fabricating unusable pivots). Files written by older exports import unchanged (no `_ipiv` dataset → `ipiv` stays null → `LUSolve()` still refuses cleanly), and the on-disk layout of the main matrix dataset is untouched. All five factorize paths that use `ipiv` (real/complex normal storage via `xgetrf`, real symmetric / complex hermitian / complex symmetric packed storage) round trip through the same mechanism.
+- **Verification:** New unit test `hmatrix LU HDF5 round trip` (`tests/unit/TestMain.cc`): factorize → export → import → `LUSolve()` on arbitrary RHS matrices for all four solvable storage types, checking zero residual ‖A·X − B‖ and that a never-factorized exported matrix still refuses `LUSolve()` cleanly (via `SetErrExitHandler`). On-disk layout confirmed (`M_ipiv` is `H5T_STD_I32LE[NR]` beside the unchanged matrix dataset). Clean under ASan+UBSan and under the clang-tidy-18 changed-lines ratchet.
 
 ---
 
@@ -256,7 +262,7 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 ### #47 — `HMatrix::LUSolve()` for an already-factorized `HMatrix` imported from HDF5
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/47>
 - **Summary:** Importing an already-LU-factorized `HMatrix` from HDF5 still requires calling `LUFactorize()` before `LUSolve()` because `ipiv` / factorized state is not persisted/restored.
-- **Status:** **Still open** on `oc` (`libs/libhmat/HMatrix.cc:158` resets `ipiv = nullptr` in `ReadFromFile`).
+- **Status:** **FIXED** (2026-12-03; see section 2a) — `ExportToHDF5()` persists the LU pivot array as a `<Name>_ipiv` dataset and `ImportFromHDF5()` restores it, so a factorized matrix round trips without re-factorization.
 
 ### #44 & #38 — Optional `scuff-2D` / 1D periodic gratings in `scuff-transmission`
 - **Links:** <https://github.com/HomerReid/scuff-em/issues/44>, <https://github.com/HomerReid/scuff-em/issues/38>
