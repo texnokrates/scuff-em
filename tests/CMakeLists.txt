@@ -171,7 +171,9 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/TestPeriodicNEQ.py"
         "$<TARGET_FILE:scuff-neq>"
     )
-    set_tests_properties(PeriodicNEQ PROPERTIES TIMEOUT 300)
+    # Generous budget: under local -j 8 runs with SCUFF_TEST_OMP_THREADS=20
+    # the suite oversubscribes the machine (~8x20 threads on 80 cores).
+    set_tests_properties(PeriodicNEQ PROPERTIES TIMEOUT 900)
 
     # Regression test for scuff-rf --FVMesh field patterns and the
     # --ZParameters frequency sweep (upstream issue #231).
@@ -224,7 +226,7 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/TestPeriodicCylinder.py"
         "$<TARGET_FILE:scuff-scatter>"
     )
-    set_tests_properties(PeriodicCylinder PROPERTIES TIMEOUT 300)
+    set_tests_properties(PeriodicCylinder PROPERTIES TIMEOUT 900)
 
     # Regression test for scuff-neq --DSIPoints / --DSIPoints2 / --DSIMesh
     # method dispatch, stdin args files, and unwritable output paths
@@ -236,7 +238,7 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/TestScuffNEQDSI.py"
         "$<TARGET_FILE:scuff-neq>"
     )
-    set_tests_properties(ScuffNEQDSI PROPERTIES TIMEOUT 300)
+    set_tests_properties(ScuffNEQDSI PROPERTIES TIMEOUT 900)
   endif()
 endif()
 
