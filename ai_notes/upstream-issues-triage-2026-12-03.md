@@ -10,10 +10,10 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 
 | Status | Issues |
 |---|---|
-| **Fixed in our fork** | #250/#184 (GMSH MSH v4), #246 (`scuff-integrate` `.SRFlux` `DataColumn 0`), #245 (`--TransFile` in `scuff-scatter` & `scuff-ldos`), #217 (`LATTICE` in `scuff-neq` + periodic `libscuff`/`libTriInt` fixes), #231 (`scuff-rf` `--FVMesh`), #190 (`scuff-rf` port files), #237/#229/#180 (`scuff-integrate` `.SIFlux` integration), #47 (LU-factorized `HMatrix` HDF5 round trip), #234 (`scuff-rf` NULL `FILE*` on unwritable output paths), #218 (1D Ewald `EOpt` overflow for fine 1D periodic fibers), #155 (`scuff-neq` `--DSIPoints`/`--DSIMesh` dispatch + unchecked file opens), #232 (EMTPFT/MomentPFT extinction with multiple incident fields) |
+| **Fixed in our fork** | #250/#184 (GMSH MSH v4), #246 (`scuff-integrate` `.SRFlux` `DataColumn 0`), #245 (`--TransFile` in `scuff-scatter` & `scuff-ldos`), #217 (`LATTICE` in `scuff-neq` + periodic `libscuff`/`libTriInt` fixes), #231 (`scuff-rf` `--FVMesh`), #190 (`scuff-rf` port files), #237/#229/#180 (`scuff-integrate` `.SIFlux` integration), #47 (LU-factorized `HMatrix` HDF5 round trip), #234 (`scuff-rf` NULL `FILE*` on unwritable output paths), #218 (1D Ewald `EOpt` overflow for fine 1D periodic fibers), #155 (`scuff-neq` `--DSIPoints`/`--DSIMesh` dispatch + unchecked file opens), #232 (EMTPFT/MomentPFT extinction with multiple incident fields), #115 (`scuff-neq` `--PlotFlux` with `--EMTPFT`), #54 (CRLF input files) |
 | **Partially addressed in our fork** | #22 (PFT unit tests), #18 (const-correctness), #141 (`scuff-tmatrix` factor/units) |
 | **Reproduced / Confirmed still present** | #117, #236/#211/#145, #98 |
-| **Not yet tested (nontrivial / needs full repro)** | #247, #243, #208, #171, #144, #139, #130, #120, #115, #96, #82, #64, #58, #57, #54, #29, #24 |
+| **Not yet tested (nontrivial / needs full repro)** | #247, #243, #208, #171, #144, #139, #130, #120, #96, #82, #64, #58, #57, #29, #24 |
 | **Open functionality gaps** | #173, #143, #44/#38 |
 
 ---
@@ -180,6 +180,30 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 
 ---
 
+## 2d. Issues Fixed in Our Fork (Fifth Batch, 2026-12-04)
+
+### #115 — `--PlotFlux` option of `scuff-neq` produces no visualization files (EMTPFT)
+- **Link:** <https://github.com/HomerReid/scuff-em/issues/115> (repro in section 3 above).
+- **Root cause (2026-12-04), two layers:**
+  1. `GetSIFlux()` (`applications/scuff-neq/WriteFlux.cc`) computed the EMT (`--EMTPFT`) fluxes through `GetPFTMatrix()` and never set `PFTOpts->FluxFileName` (it is only set inside the DSI/overlap branch), so no plot files could be written.
+  2. Even at the library level the EMT method had no plot capability: `GetEMTPFTMatrix()` has no per-edge output, and although `RWGGeometry::GetPFT()` allocates its `ByEdge` arrays for every non-DSI method (`libs/libscuff/GetPFT.cc`), nothing fills them for EMT — wiring plots up naively would have produced all-zero plots. (OPFT fills `ByEdge` in `GetOPFT`; DSIPFT plots internally; the MOMENTS method still plots un-filled zeros — pre-existing, left as-is and noted here.)
+- **Fixes (2026-12-04):**
+  1. `GetEMTPFTMatrix()` (`libs/libscuff/EMTPFT.cc`) gained an optional `double *PFTByEdge` output (`TotalEdges x NUMPFT`, edge-major, zero extra cost when null): per-edge *scattered* contributions accumulate into thread-private slots alongside the existing per-surface-pair `DeltaPFTT` slots (reduced over threads afterwards), and per-edge *extinction* contributions are exported by `GetExtinctionPFTT()` via its new `PFTTByEdge` output, scaled exactly like the matrix entries. The per-edge columns are then assembled with the same column mapping as the totals (`PAbs = extinction - scattered[PFT_PSCAT]`, torque columns = T1+T2 terms, `Interior` zeroes the per-edge PScat column too). The totals themselves are computed exactly as before, so single-source PFT numbers are unchanged.
+  2. `RWGGeometry::GetPFT()`'s EMT branch fills its per-surface `ByEdge` arrays by gathering the global per-edge array through `ResolveEdge`, so the existing flux-plot machinery produces meaningful per-edge EMT plots for any caller.
+  3. `GetSIFlux()` now honors `DoPlot` for the EMT method by computing surface-by-surface through `GetPFT()` (as the DSI/overlap branch always did), writing `<GeoBase>.<Src>To<Dst>.PFTFlux.pp` per destination. Without `--PlotFlux` the single `GetPFTMatrix()` call is kept. Self terms are included in both the plotted and unplotted EMT paths (matching the pre-existing EMT behavior, which — unlike DSI/overlap — never implemented `--OmitSelfTerms`). Cost note: with `--PlotFlux`, `GetEMTPFTMatrix` is recomputed once per destination surface (EMT is the O(edges^2) method), acceptable for the opt-in flag.
+- **Defect caught by the new unit test during verification:** the first version of the per-edge extinction export read the edge's value from the *shared per-surface running accumulator* (`DeltaPFTT[nt][ns]`), so each edge received a partial surface sum; with many OpenMP threads (one slot per thread, one edge each) the results accidentally summed correctly, while single-threaded runs overcounted grossly — a thread-count-dependent correctness bug. Fixed by computing each edge's own contribution into a local array before accumulating into the shared slot. Lesson: accumulate shared slots and export per-edge values from the same *local* per-unit quantities, never read back shared running accumulators.
+- **Known remaining gap (documented, not part of the issue):** `scuff-scatter --PFTFile --PlotPFTFlux` still produces no EMT plot files, because `WritePFTFile()` goes through `GetPFTMatrix()`; plumbing `PFTByEdge` through `GetPFTMatrix()` (or calling per-surface `GetPFT`) would fix it the same way.
+- **Verification:** new `TestEMTPFTByEdge` unit test (`tests/unit/GeometryTest.cc`, two-octahedra geometry `tests/unit/TwoOctahedra.scuffgeo` + `tests/unit/Octahedron.msh`): per-edge sums equal the PFT matrix totals for all surfaces/columns including the extinction path (plane wave + arbitrary KN vector; `SCUFF_EMTPFTI_EHDERIVATIVES1`, since the default EHDERIVATIVES2 leaves torque-2 integrand slots uninitialized — the known EMTPFT torque defect), and calls without the per-edge argument reproduce the same totals. New CTest `tests/TestScuffNEQPlotFlux.py` (`ScuffNEQPlotFlux`): `--EMTPFT --PlotFlux` writes one `.PFTFlux.pp` per (source,destination) pair with all 8 views; plotted `.SIFlux` totals equal the unplotted totals (1e-6, OpenMP noise); `--OPFT --PlotFlux` sanity. Confirmed to **fail** on the unfixed code (missing files). Fast suite + new tests green under ASan+UBSan on `build/`, `build-full`, `build-min`; full suites (incl. `Mie` PFT reference data — totals untouched) green on both verification builds; clang-tidy 18/23 changed-lines ratchet clean (two `NOLINT(cppcoreguidelines-init-variables)` / `NOLINT(bugprone-implicit-widening-of-multiplication-result)` suppressions on initialized declarations / explicitly-casted offsets that both checkers flag even in fully-widened spelling).
+
+### #54 — Segfault tokenizing potential file for `scuff-static` on Windows
+- **Link:** <https://github.com/HomerReid/scuff-em/issues/54>
+- **Forensics (2026-12-04):** the upstream crash is a MinGW/Windows threading defect in the *2017-era hand-rolled* `Tokenize()` (manual `saveptr` pointer walk plus a non-thread-safe `strtok` fallback added in commit `6e4297d`); the reporter's final state was `saveptr == 0x0`. That code does not exist on `oc`: `Tokenize()` has long been a thin, unconditional `strtok_r` wrapper, so the literal crash cannot occur here. CRLF line endings are in fact never mentioned in the upstream thread (the CRLF angle was our triage hypothesis).
+- **Live defect found on `oc` (fixed 2026-12-04):** the default separator set was `" \t\n"` — no `\r` — so every parser using default-`Tokenize()` on a Windows-edited (CRLF) input file received a trailing `\r` glued to the last token of each line. Concretely, `scuff-static` excitation files failed outright: `ENDEXCITATION\r` failed the `strcasecmp` keyword match and fell through to the conductor-potential branch → `error: <file>:3: syntax error` (demonstrated live on `oc` before the fix); excitation labels carried `\r` into logs and output files; other default-`Tokenize()` parsers (`.scuffgeo` keyword lines, `--TransFile`, port files, `.SIFlux` text import, ...) were silently one `\r` away from the same failures depending on which token ended the line. (`scuff-static --potentialfile` happened to work because `sscanf("%le")` tolerates a trailing `\r` and the label is the *first* token.)
+- **Fix:** the default separator set of both `Tokenize()` overloads (`libs/libhrutil/libhrutil.h`) is now `" \t\n\r"`. Callers passing custom separator sets (`libMatProp.cc` `"_"`, `libhmat/GetEntries.cc` `":"`/`"[],"`, `libhmat/tGetEntries.cc` `" "`) are unchanged. Files with Unix line endings tokenize identically (`\r` never appears in them).
+- **Verification:** new `tokenize` CRLF cases in `tests/unit/TestMain.cc` (both overloads; trailing-`\r`-free tokens); new CTest `tests/TestScuffStatic.py` (`ScuffStatic`): CRLF excitation and potential files give results identical to LF references (tolerance 2e-6 = printed-precision slack), clean excitation label, `Phi(0,0,2)` in (0,1) for a 1 V PEC octahedron, and the excitation vs potential-file routes agree; confirmed to **fail** on the unfixed code (`syntax error` at the `ENDEXCITATION` line). Full suites green on both verification builds; clang-tidy ratchets clean.
+
+---
+
 ## 3. Bugs Not Yet Tested (Nontrivial / Needs Further Repro)
 
 ### #247 — Inconsistent polarizability results on different machines using `scuff-static`
@@ -232,6 +256,7 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/115>
 - **Summary:** `scuff-neq --geometry ./SiCSpheres.scuffgeo --Omega 0.1 --EMTPFT --PlotFlux` produces no output visualization files.
 - **Repro info:** Run `scuff-neq` on `examples/SiO2Spheres` with `--Omega 0.1 --EMTPFT --PlotFlux`.
+- **Status:** **FIXED** (2026-12-04; see section 2d).
 
 ### #96 — Multi-material junctions give wrong results in `scuff-neq`
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/96>
@@ -262,6 +287,7 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/54>
 - **Summary:** `scuff-static` segfaulted on Windows/Cygwin when parsing a `.potential` file; reporter traced it to `Tokenize()` in `libhrutil.cc`.
 - **Repro info:** Test `scuff-static --PotentialFile` with CRLF (`\r\n`) line endings under ASan.
+- **Status:** **FIXED** (2026-12-04; see section 2d).
 
 ### #29 — Integration of `n x MFIE` singular terms yields NaN
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/29>
