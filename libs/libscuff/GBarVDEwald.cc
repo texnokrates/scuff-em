@@ -207,16 +207,30 @@ void GetRLBasis(int LDim, double (*L)[3], double (*Gamma)[3],
 
      /***************************************************************/
      /* choose optimal E parameter following the discussion of      */
-     /* Valerio et al, IEEE TAP *55* 1630 (2007)                    */
+     /* Valerio et al, IEEE TAP *55* 1630 (2007).                   */
+     /* Enforce E >= E1 after capping by E2 so Re(k^2)/(4*E^2) <= 9 */
+     /* (avoiding exp(k^2/(4*E^2)) overflow and cancellation at     */
+     /* short wavelengths). When Rho*E > 3.5, raise E so that       */
+     /* GetGLongTwiddle1D uses the Bessel-K GFullTwiddle1D branch   */
+     /* (Rho*E > 4.5) with GShort negligible (exp(-25) ~ 1.4e-11).  */
      /***************************************************************/
-     double E  = sqrt(M_PI / L2);
-     double E1 = abs(k) / 20.0; // H=10
-     double E2 = (Rho2==0.0) ? 1.0e100 : 1.2 / Rho;
-     if ( E < E1 ) 
-      E=E1;
-     else if ( E > E2 )
-      E=E2;
-     *EOpt = E;
+     double E    = sqrt(M_PI / L2);
+     double ReK2 = fmax(0.0, real(k*k));
+     double E1   = sqrt(ReK2) / 6.0; // H^2 = Re(k^2)/(4*E^2) <= 9
+     double E2   = (Rho2==0.0) ? 1.0e100 : 1.2 / Rho;
+     if ( E > E2 )
+      E = E2;
+     if ( E < E1 )
+      E = E1;
+     if ( Rho*E > 3.5 )
+      { double HalfReK2Quarter = 0.25 * ReK2;
+        double EFull = sqrt( (25.0 + sqrt(625.0 + 4.0*Rho2*HalfReK2Quarter))
+                             / (2.0*Rho2) );
+        if ( E < EFull )
+         E = EFull;
+      };
+     if (EOpt != nullptr)
+      *EOpt = E;
    }
   else if (LDim==2)
    { 
@@ -334,15 +348,17 @@ void AddGLong2D(double R[3], cdouble k, double P[2],
 /* full Helmholtz Green's function).                 */
 /*****************************************************/
 cdouble GFullTwiddle1D(double kx, double Rho, cdouble k,
-                       cdouble *dGdRho=0)
+                       cdouble *dGdRho=nullptr)
 {
   cdouble kt2 = kx*kx - k*k;
-  cdouble kt = sqrt(kt2);
-  cdouble K[3];
-  AmosBessel('K',kt*Rho,0.0,3,false,K,0);
+  cdouble kt  = (imag(kt2)==0.0 && real(kt2)<0.0)
+                ? cdouble(0.0, -sqrt(-real(kt2)))
+                : sqrt(kt2);
+  cdouble K[3]{};
+  AmosBessel('K',kt*Rho,0.0,3,false,K,nullptr);
   double Denom = 4.0*M_PI*M_PI;
 
-  if (dGdRho)
+  if (dGdRho != nullptr)
    { dGdRho[0] = -kt*K[1] / Denom;
      dGdRho[1] = kt2*(K[0] + K[2])/(2.0*Denom);
   };

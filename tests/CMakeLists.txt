@@ -212,6 +212,19 @@ if(BUILD_TESTING)
         "$<TARGET_FILE:scuff-integrate>"
     )
     set_tests_properties(ScuffIntegrate PROPERTIES TIMEOUT 300)
+
+    # Regression test for 1D periodic cylindrical fibers at short wavelengths
+    # in scuff-scatter (upstream issue #218: GFullTwiddle1D K[2] overflow,
+    # CreateGBarAccelerator RhoPoints[1000] overflow, and 1D Ewald EOpt
+    # overflow).
+    add_test(NAME PeriodicCylinder
+      COMMAND "${CMAKE_COMMAND}" -E env
+        "OMP_NUM_THREADS=${SCUFF_TEST_OMP_THREADS}"
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/TestPeriodicCylinder.py"
+        "$<TARGET_FILE:scuff-scatter>"
+    )
+    set_tests_properties(PeriodicCylinder PROPERTIES TIMEOUT 300)
   endif()
 endif()
 

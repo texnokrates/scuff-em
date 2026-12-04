@@ -24,6 +24,9 @@
 #include <stdlib.h>
 #include <math.h>
 
+#include <cmath>
+#include <vector>
+
 #include <libhrutil.h>
 #include <libMDInterp.h>
 #include <libhmat.h>
@@ -440,12 +443,14 @@ GBarAccelerator *CreateGBarAccelerator(HMatrix *LBasis,
       GetOptimalGridSpacing1D(GBA, -0.5*L0, RhoMax, RelTol, Delta, MinDelta);
 
       double DeltaX = MinDelta[0];
-      int nx = ceil( L0 / DeltaX );
+      int nx = (std::isfinite(DeltaX) && DeltaX > 0.0)
+               ? static_cast<int>(std::ceil( L0 / DeltaX ))
+               : 2;
       if (nx<2) nx=2;
-      DeltaX = L0 / ((double)(nx-1));
-      double *XPoints = new double[nx];
+      DeltaX = L0 / static_cast<double>(nx-1);
+      std::vector<double> XPoints(static_cast<size_t>(nx));
       for(int n=0; n<nx; n++)
-       XPoints[n] = ((double)n)*DeltaX - 0.5*L0;
+       XPoints[static_cast<size_t>(n)] = static_cast<double>(n)*DeltaX - 0.5*L0;
 
       #define MAXRHOPOINTS 1000
       /* the grid can legitimately need more than MAXRHOPOINTS points
@@ -459,10 +464,12 @@ GBarAccelerator *CreateGBarAccelerator(HMatrix *LBasis,
       bool Done=false;
       while(!Done)
        {
-         double Rho = RhoPoints[nRho];
-         GetOptimalGridSpacing1D(GBA,  0.0*L0, Rho, RelTol, MinDelta, 0);
+         double Rho = RhoPoints[static_cast<size_t>(nRho)];
+         GetOptimalGridSpacing1D(GBA,  0.0*L0, Rho, RelTol, MinDelta, nullptr);
          GetOptimalGridSpacing1D(GBA, -0.5*L0, Rho, RelTol, Delta, MinDelta);
-         double DeltaRho = fmax(MinDeltaRho,MinDelta[1]);
+         double DeltaRho = std::isfinite(MinDelta[1])
+                           ? fmax(MinDeltaRho, MinDelta[1])
+                           : MinDeltaRho;
          if (Rho + DeltaRho >= RhoMax)
           { DeltaRho = RhoMax - Rho;
             Done=true;
@@ -476,20 +483,18 @@ GBarAccelerator *CreateGBarAccelerator(HMatrix *LBasis,
       Log("  X points at [%g:%g:%g] ",0.0,DeltaX,L0);
       Log("  Rho points at (");
       for(int n=0; n<(nRho-1); n++)
-       LogC("%.2e, ",RhoPoints[n]);
-      LogC("%.2e)",RhoPoints[nRho-1]);
+       LogC("%.2e, ",RhoPoints[static_cast<size_t>(n)]);
+      LogC("%.2e)",RhoPoints[static_cast<size_t>(nRho-1)]);
 
-      int NMax;
+      int NMax = 0;
       if (CheckEnv("SCUFF_GBAR_NMAX",&NMax))
        { if (nx>NMax) nx=NMax;
          if (nRho>NMax) nRho=NMax;
        }
 
-      GBA->I3D=0;
-      GBA->I2D=new Interp2D(XPoints, nx, RhoPoints.data(), nRho, // NOLINT(cppcoreguidelines-owning-memory) -- owned by GBarAccelerator, deleted in DestroyGBarAccelerator
-                            2, GBarVDPhi2D, (void *)GBA, LMDILogLevel);
-
-      delete[] XPoints;
+      GBA->I3D=nullptr;
+      GBA->I2D=new Interp2D(XPoints.data(), nx, RhoPoints.data(), nRho, // NOLINT(cppcoreguidelines-owning-memory) -- owned by GBarAccelerator, deleted in DestroyGBarAccelerator
+                            2, GBarVDPhi2D, static_cast<void *>(GBA), LMDILogLevel);
 
    }
   else // LDim==2
@@ -555,10 +560,13 @@ GBarAccelerator *CreateGBarAccelerator(HMatrix *LBasis,
 /***************************************************************/
 /***************************************************************/
 void DestroyGBarAccelerator(GBarAccelerator *GBA)
-{ 
-  if (GBA->I2D) delete GBA->I2D;
-  if (GBA->I3D) delete GBA->I3D;
-  free(GBA);
+{
+  if (GBA == nullptr)
+   return;
+  delete GBA->I2D;    // NOLINT(cppcoreguidelines-owning-memory) -- owned by GBarAccelerator, allocated in CreateGBarAccelerator
+  delete GBA->I3D;    // NOLINT(cppcoreguidelines-owning-memory) -- owned by GBarAccelerator, allocated in CreateGBarAccelerator
+  delete GBA->Interp; // NOLINT(cppcoreguidelines-owning-memory) -- owned by GBarAccelerator, allocated in CreateGBarAccelerator
+  free(GBA);          // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory) -- C-style allocator paired with CreateGBarAccelerator
 }
 
 /***************************************************************/

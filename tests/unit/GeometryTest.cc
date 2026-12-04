@@ -18,6 +18,7 @@
 
 #include "BZIntegration.h"
 #include "libscuff.h"
+#include "GBarAccelerator.h"
 
 using namespace scuff;
 
@@ -191,6 +192,80 @@ void TestBZIntegration()
    }
 }
 
+void Test1DEwaldHighFreq()
+{
+  /* Regression test for upstream issue #218 (1D periodic fiber at short
+     wavelengths / fine period):
+       1. GFullTwiddle1D previously overflowed cdouble K[2] with 3 AmosBessel
+          orders whenever Rho*E > 4.5.
+       2. CreateGBarAccelerator previously overflowed double RhoPoints[1000].
+       3. GetRLBasis() previously let E2 = 1.2/Rho pull E below E1 and used
+          H = 10 (exp(100)), overflowing exp(k^2/(4E^2)) to NaN/garbage at
+          short wavelengths. */
+  const double L = 0.25;
+  double LBV[3][3] = {{L, 0.0, 0.0}, {0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}};
+  double kBloch[2] = {0.0, 0.0};
+
+  const cdouble Wavenumbers[] = {
+    cdouble(M_PI, 0.0),
+    cdouble(4.0 * M_PI, 0.0),
+    cdouble(10.0 * M_PI, 0.0),
+    cdouble(15.0 * M_PI, 0.0),
+    cdouble(10.0 * M_PI, 2.0),
+    cdouble(0.0, 10.0),
+  };
+  const double Rhos[] = {0.02, 0.15, 0.30, 0.55, 0.80, 1.50, 2.00};
+
+  for (bool Excl : {false, true})
+   for (cdouble k : Wavenumbers)
+    for (double Rho : Rhos)
+     { double R[3] = {0.05, Rho, 0.0};
+       cdouble GAuto[8]{};
+       GBarVDEwald(R, k, kBloch, LBV, 1, -1.0, Excl, GAuto);
+       for (int i = 0; i < 8; i++)
+        CHECK(std::isfinite(real(GAuto[i])) && std::isfinite(imag(GAuto[i])));
+
+       /* Verify E-invariance against an independent high-E evaluation that
+          exercises GFullTwiddle1D when Rho is large, and against a moderate-E
+          evaluation when Rho is small. */
+       const double ReK2 = std::fmax(0.0, real(k * k));
+       double ERef = std::fmax(std::sqrt(M_PI) / L, std::sqrt(ReK2) / 6.0);
+       if (Rho * ERef > 3.0)
+        { const double c = 0.25 * ReK2;
+          ERef = std::fmax(
+              ERef * 1.25,
+              std::sqrt((35.0 + std::sqrt(1225.0 + 4.0 * Rho * Rho * c))
+                        / (2.0 * Rho * Rho)));
+        }
+       else
+        ERef *= 1.15;
+       cdouble GRef[8]{};
+       GBarVDEwald(R, k, kBloch, LBV, 1, ERef, Excl, GRef);
+       const double Denom = std::fmax(1.0e-12, std::abs(GRef[0]));
+       CHECK(std::abs(GAuto[0] - GRef[0]) / Denom < 1.0e-4);
+     }
+
+  /* Verify CreateGBarAccelerator + GetGBar at the short-wavelength 1D cylinder
+     regime (L=0.25, Rho in [0, 2], k=10*pi): must stay finite, accurate, and
+     free of stack/heap overflows under ASan+UBSan. */
+  HMatrix LBasis(3, 1, LHM_REAL);
+  LBasis.Zero();
+  LBasis.SetEntry(0, 0, L);
+  std::unique_ptr<GBarAccelerator, void (*)(GBarAccelerator *)> GBA(
+      CreateGBarAccelerator(&LBasis, 0.0, 2.0, cdouble(10.0 * M_PI, 0.0),
+                            kBloch, 1.0e-3, true, LMDI_LOGLEVEL_NONE),
+      DestroyGBarAccelerator);
+  CHECK(GBA != nullptr);
+  for (double Rho : {0.25, 0.9, 1.75})
+   { double R[3] = {0.06, Rho, 0.0};
+     cdouble dG[3]{};
+     cdouble GInterp = GetGBar(R, GBA.get(), dG, nullptr, false);
+     cdouble GDirect = GetGBar(R, GBA.get(), nullptr, nullptr, true);
+     CHECK(std::isfinite(real(GInterp)) && std::isfinite(imag(GInterp)));
+     CHECK(std::abs(GInterp - GDirect) / std::fmax(1.0e-12, std::abs(GDirect)) < 2.0e-2);
+   }
+}
+
 } // namespace
 
 int main()
@@ -199,6 +274,7 @@ int main()
   TestMatedSurfacesDestructor();
   TestPeriodicNullKBlochGuards();
   TestBZIntegration();
+  Test1DEwaldHighFreq();
 
   std::printf("%s: %i checks, %i failures\n",
               NumFailures ? "FAILED" : "PASSED", NumChecks, NumFailures);
