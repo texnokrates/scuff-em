@@ -1,0 +1,12 @@
+# Two small lossy dielectric bodies for EMTPFT unit tests.  The coarse
+# octahedron mesh keeps the O(TotalEdges^2) EMTPFT edge-pair loop fast.
+OBJECT BodyA
+	MESHFILE Octahedron.msh
+	MATERIAL CONST_EPS_4+1i
+ENDOBJECT
+
+OBJECT BodyB
+	MESHFILE Octahedron.msh
+	MATERIAL CONST_EPS_4+1i
+	DISPLACED 3 0 0
+ENDOBJECT

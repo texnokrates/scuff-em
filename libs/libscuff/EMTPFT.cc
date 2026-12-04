@@ -466,10 +466,16 @@ void GetExtinctionPFTIntegrals(RWGGeometry *G, int ns, int ne,
 
 /***************************************************************/
 /* add incident-field contributions (i.e. extinction) to EMTPFT*/
+/*                                                             */
+/* If PFTTByEdge is non-null (an array of TotalEdges*NUMPFTT   */
+/* entries, edge-major) it is filled with the per-edge         */
+/* extinction contributions, scaled like the PFTTMatrix        */
+/* entries.                                                    */
 /***************************************************************/
 void GetExtinctionPFTT(RWGGeometry *G, HVector *KN,
                        IncField *IF, cdouble Omega,
-                       HMatrix *PFTTMatrix, bool Interior)
+                       HMatrix *PFTTMatrix, bool Interior,
+                       double *PFTTByEdge=nullptr)
 {
   if ( PFTTMatrix->NR!=G->NumSurfaces || PFTTMatrix->NC != NUMPFTT )
    ErrExit("%s:%i: internal error", __FILE__, __LINE__);
@@ -481,6 +487,9 @@ void GetExtinctionPFTT(RWGGeometry *G, HVector *KN,
   int NS=G->NumSurfaces;
   int NQ=NUMPFTT;
   int NTNSNQ=NT*NS*NQ;
+
+  double PFactor = 0.5;
+  double FTFactor = 0.5*TENTHIRDS/real(Omega);
 
   static std::vector<double> DeltaPFTT;
   if (DeltaPFTT.size() < static_cast<size_t>(NTNSNQ))
@@ -526,21 +535,35 @@ void GetExtinctionPFTT(RWGGeometry *G, HVector *KN,
 #ifdef USE_OPENMP
      nt = omp_get_thread_num();
 #endif
-     double *dPFTT = DeltaPFTT.data() + static_cast<ptrdiff_t>((nt*NS + ns)*NUMPFTT);
-     dPFTT[PFT_PABS] += real(KStar*QK[PFT_PABS] + NStar*QN[PFT_PABS]);
+     /* this edge's own contribution (kept separate from the shared
+        per-surface accumulator, whose running value must not leak
+        into the per-edge output) */
+     double dPFTTEdge[NUMPFTT];
+     dPFTTEdge[PFT_PABS] = real(KStar*QK[PFT_PABS] + NStar*QN[PFT_PABS]);
      for(int nq=PFT_XFORCE; nq<NUMPFTT; nq++)
-      dPFTT[nq] += imag( KStar*QK[nq] + NStar*QN[nq] );
+      dPFTTEdge[nq] = imag( KStar*QK[nq] + NStar*QN[nq] );
+
+     double *dPFTT = DeltaPFTT.data() + static_cast<ptrdiff_t>((nt*NS + ns)*NUMPFTT);
+     dPFTT[PFT_PABS] += dPFTTEdge[PFT_PABS];
+     for(int nq=PFT_XFORCE; nq<NUMPFTT; nq++)
+      dPFTT[nq] += dPFTTEdge[nq];
+
+     /* each edge is visited exactly once, by a single thread */
+     if (PFTTByEdge)
+      { double *EdgeRow = PFTTByEdge + static_cast<size_t>(neTot)*NUMPFTT;
+        EdgeRow[PFT_PABS] = PFactor*dPFTTEdge[PFT_PABS];
+        for(int nq=PFT_XFORCE; nq<NUMPFTT; nq++)
+         EdgeRow[nq] = FTFactor*dPFTTEdge[nq];
+      };
    };
 
    /*--------------------------------------------------------------*/
    /*--------------------------------------------------------------*/
    /*--------------------------------------------------------------*/
-   double PFactor = 0.5;
-   double FTFactor = 0.5*TENTHIRDS/real(Omega);
    PFTTMatrix->Zero();
    for(int nt=0; nt<NT; nt++)
     for(int ns=0; ns<NS; ns++)
-     { 
+     {
        double *dPFTT = DeltaPFTT.data() + static_cast<ptrdiff_t>((nt*NS + ns)*NUMPFTT);
        PFTTMatrix->AddEntry(ns, PFT_PABS, PFactor*dPFTT[PFT_PABS]);
        for(int nq=PFT_XFORCE; nq<NUMPFTT; nq++)
@@ -554,7 +577,8 @@ void GetExtinctionPFTT(RWGGeometry *G, HVector *KN,
 HMatrix *GetEMTPFTMatrix(RWGGeometry *G, cdouble Omega, IncField *IF,
                          HVector *KNVector, HMatrix *DRMatrix,
                          HMatrix *PFTMatrix, bool Interior,
-                         int EMTPFTIMethod, bool Itemize)
+                         int EMTPFTIMethod, bool Itemize,
+                         double *PFTByEdge)
 {
   /***************************************************************/
   /* the scattered-PFT integrals below use the free-space Green's */
@@ -634,6 +658,18 @@ HMatrix *GetEMTPFTMatrix(RWGGeometry *G, cdouble Omega, IncField *IF,
   /*- multithreaded loop over all basis functions on all surfaces-*/
   /*--------------------------------------------------------------*/
   int TotalEdges = G->TotalEdges;
+
+  /*--------------------------------------------------------------*/
+  /*- per-edge scattered-PFT contributions, used only to fill the -*/
+  /*- caller's PFTByEdge array (thread-private slots, reduced    -*/
+  /*- over threads below)                                        -*/
+  /*--------------------------------------------------------------*/
+  std::vector<double> EdgeScatPFTT;
+  if (PFTByEdge)
+   { memset(PFTByEdge, 0, static_cast<size_t>(TotalEdges)*NUMPFT*sizeof(double));
+     EdgeScatPFTT.assign(static_cast<size_t>(NT)*TotalEdges*NUMPFTT, 0.0);
+   };
+
   bool UseSymmetry=true;
   char *s=getenv("SCUFF_EMTPFT_SYMMETRY");
   if (s && s[0]=='0')
@@ -734,6 +770,9 @@ HMatrix *GetEMTPFTMatrix(RWGGeometry *G, cdouble Omega, IncField *IF,
 #endif
       int Offset = nt*NS2NQ + nsa*NS*NQ + nsb*NQ;
       VecPlusEquals(DeltaPFTT.data() + Offset, 0.5*Sign, dPFTT, NUMPFTT);
+      if (!EdgeScatPFTT.empty())
+       VecPlusEquals(EdgeScatPFTT.data() + static_cast<ptrdiff_t>(nt*TotalEdges + neaTot)*NUMPFTT,
+                     0.5*Sign, dPFTT, NUMPFTT);
 
       if (!UseSymmetry || neaTot==nebTot)
        continue;
@@ -785,7 +824,10 @@ HMatrix *GetEMTPFTMatrix(RWGGeometry *G, cdouble Omega, IncField *IF,
 
       Offset = nt*NS2NQ + nsb*NS*NQ + nsa*NQ;
       VecPlusEquals(DeltaPFTT.data() + Offset, 0.5*Sign, dPFTT, NUMPFTT);
- 
+      if (!EdgeScatPFTT.empty())
+       VecPlusEquals(EdgeScatPFTT.data() + static_cast<ptrdiff_t>(nt*TotalEdges + nebTot)*NUMPFTT,
+                     0.5*Sign, dPFTT, NUMPFTT);
+
     }; // end of multithreaded loop
   
   /*--------------------------------------------------------------*/
@@ -802,8 +844,12 @@ HMatrix *GetEMTPFTMatrix(RWGGeometry *G, cdouble Omega, IncField *IF,
   /***************************************************************/
   /* get incident-field contributions ****************************/
   /***************************************************************/
+  std::vector<double> ExtPFTTByEdge;
+  if (PFTByEdge)
+   ExtPFTTByEdge.assign(static_cast<size_t>(TotalEdges)*NUMPFTT, 0.0);
   if (IF)
-   GetExtinctionPFTT(G, KNVector, IF, Omega, ExtinctionPFTT.get(), Interior);
+   GetExtinctionPFTT(G, KNVector, IF, Omega, ExtinctionPFTT.get(), Interior,
+                     PFTByEdge ? ExtPFTTByEdge.data() : nullptr);
   else
    ExtinctionPFTT->Zero();
    
@@ -837,6 +883,42 @@ HMatrix *GetEMTPFTMatrix(RWGGeometry *G, cdouble Omega, IncField *IF,
           PFTMatrix->AddEntry(nsa, nq, -1.0*ScatteredPFTT[nsb]->GetEntry(nsa,nq+3));
        };
     };
+
+  /***************************************************************/
+  /* fill the caller's per-edge PFT array, applying the same     */
+  /* surface-level column mapping as above to the per-edge       */
+  /* extinction and scattered contributions                      */
+  /***************************************************************/
+  if (PFTByEdge)
+   {
+     /* reduce the thread-private scattered slots into slot 0 */
+     for(int ne=0; ne<TotalEdges; ne++)
+      for(int nq=0; nq<NUMPFTT; nq++)
+       { double Sum=0.0;
+         for(int nt=1; nt<NT; nt++)
+          Sum += EdgeScatPFTT[ (static_cast<ptrdiff_t>(nt)*TotalEdges + ne)*NUMPFTT + nq ];
+         EdgeScatPFTT[ static_cast<ptrdiff_t>(ne)*NUMPFTT + nq ] += Sum;
+       };
+
+     for(int ne=0; ne<TotalEdges; ne++)
+      { size_t RowOffsetT = static_cast<size_t>(ne)*NUMPFTT;
+        size_t RowOffset  = static_cast<size_t>(ne)*NUMPFT;
+        /* both declarations below are initialized; cppcoreguidelines-
+           init-variables flags them regardless of spelling (clang-tidy
+           18 and 23 agree), a false positive in this TU */
+        double *ExtEdge  = ExtPFTTByEdge.data() + static_cast<ptrdiff_t>(ne*NUMPFTT); // NOLINT(cppcoreguidelines-init-variables)
+        double *ScatEdge = EdgeScatPFTT.data() + static_cast<ptrdiff_t>(ne*NUMPFTT); // NOLINT(cppcoreguidelines-init-variables)
+        double *EdgeRow  = PFTByEdge + static_cast<ptrdiff_t>(ne*NUMPFT); // NOLINT(bugprone-implicit-widening-of-multiplication-result) -- int product (TotalEdges*8) cannot overflow; checker false-positives even with explicit ptrdiff_t casts
+
+        EdgeRow[PFT_PABS]  = ExtEdge[PFT_PABS] - ScatEdge[PFT_PSCAT];
+        EdgeRow[PFT_PSCAT] = ScatEdge[PFT_PSCAT];
+        for(int nq=PFT_XFORCE; nq<=PFT_ZFORCE; nq++)
+         EdgeRow[nq] = ExtEdge[nq] - ScatEdge[nq];
+        for(int nq=PFT_XTORQUE; nq<=PFT_ZTORQUE; nq++)
+         EdgeRow[nq] =   (ExtEdge[nq] + ExtEdge[nq+3])
+                       - (ScatEdge[nq] + ScatEdge[nq+3]);
+      };
+   };
   
   /***************************************************************/
   /* If we are using the interior expansion, then the quantity   */
@@ -845,8 +927,12 @@ HMatrix *GetEMTPFTMatrix(RWGGeometry *G, cdouble Omega, IncField *IF,
   /* since the interior expansion doesn't compute that.          */
   /***************************************************************/
   if (Interior)
-   for(int ns=0; ns<NS; ns++)
-    PFTMatrix->SetEntry(ns, PFT_PSCAT, 0.0);
+   { for(int ns=0; ns<NS; ns++)
+      PFTMatrix->SetEntry(ns, PFT_PSCAT, 0.0);
+     if (PFTByEdge)
+      for(int ne=0; ne<TotalEdges; ne++)
+       PFTByEdge[static_cast<ptrdiff_t>(ne)*NUMPFT + PFT_PSCAT]=0.0;
+   };
 
   /***************************************************************/
   /***************************************************************/

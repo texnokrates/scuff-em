@@ -64,7 +64,8 @@ HMatrix *GetEMTPFTMatrix(RWGGeometry *G, cdouble Omega, IncField *IF,
                          HVector *KNVector, HMatrix *DRMatrix=nullptr,
                          HMatrix *PFTMatrix=nullptr, bool Interior=false,
                          int EMTPFTIMethod=SCUFF_EMTPFTI_DEFAULT,
-                         bool Itemize=false);
+                         bool Itemize=false,
+                         double *PFTByEdge=nullptr);
 
 // matrix-trace version of DSIPFT for non-equilibrium calculations
 void GetDSIPFTTrace(RWGGeometry *G, cdouble Omega, HMatrix *DRMatrix, double *kBloch,
@@ -219,12 +220,27 @@ void RWGGeometry::GetPFT(int SurfaceIndex, HVector *KN,
      PFTMatrix->GetEntriesD(SurfaceIndex, ":", PFT);
    }
   else if (PFTMethod==SCUFF_PFT_EMT)
-   { 
+   {
      bool Interior      = Options->Interior;
-     int  Method        = Options->EMTPFTIMethod;  
+     int  Method        = Options->EMTPFTIMethod;
      auto PFTMatrix = std::make_unique<HMatrix>(NumSurfaces, NUMPFT);
-     GetEMTPFTMatrix(this, Omega, IF, KN, DRMatrix, PFTMatrix.get(), Interior, Method);
+     std::vector<double> EdgePFT;
+     double *EdgePFTData = nullptr;
+     if (ByEdge)
+      { EdgePFT.resize(static_cast<size_t>(TotalEdges)*NUMPFT);
+        EdgePFTData = EdgePFT.data();
+      };
+     GetEMTPFTMatrix(this, Omega, IF, KN, DRMatrix, PFTMatrix.get(),
+                     Interior, Method, false, EdgePFTData);
      PFTMatrix->GetEntriesD(SurfaceIndex, ":", PFT);
+     if (ByEdge)
+      for(int neTot=0; neTot<TotalEdges; neTot++)
+       { int ns=0, ne=0, KNIndex=0;
+         ResolveEdge(neTot, &ns, &ne, &KNIndex);
+         if (ns!=SurfaceIndex) continue;
+         for(int nq=0; nq<NUMPFT; nq++)
+          ByEdge[nq][ne] = EdgePFT[static_cast<ptrdiff_t>(neTot)*NUMPFT + nq];
+       };
    }
 
   /***************************************************************/

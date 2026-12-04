@@ -44,7 +44,9 @@ foreach(_file "${PROJECT_SOURCE_DIR}/tests/Mie/LossySphere_327.scuffgeo"
               "${PROJECT_SOURCE_DIR}/tests/Mie/Sphere_327.msh"
               "${PROJECT_SOURCE_DIR}/tests/Fresnel/E10HalfSpace_40.scuffgeo"
               "${PROJECT_SOURCE_DIR}/tests/Fresnel/Square_40.msh"
-              "${CMAKE_CURRENT_SOURCE_DIR}/TwoSpheres.scuffgeo")
+              "${CMAKE_CURRENT_SOURCE_DIR}/TwoSpheres.scuffgeo"
+              "${CMAKE_CURRENT_SOURCE_DIR}/TwoOctahedra.scuffgeo"
+              "${CMAKE_CURRENT_SOURCE_DIR}/Octahedron.msh")
   get_filename_component(_name "${_file}" NAME)
   configure_file("${_file}" "${GEOMETRY_TEST_DIR}/${_name}" COPYONLY)
 endforeach()

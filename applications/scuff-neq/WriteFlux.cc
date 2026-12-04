@@ -186,7 +186,26 @@ int GetSIFlux(SNEQData *SNEQD, int SourceSurface, cdouble Omega,
   /*--------------------------------------------------------------*/
   if (PFTEntry.Method==SCUFF_PFT_EMT)
    {
-     G->GetPFTMatrix(nullptr, Omega, PFTOpts, *PFTMatrix);
+     if (!DoPlot)
+      G->GetPFTMatrix(nullptr, Omega, PFTOpts, *PFTMatrix);
+     else
+      /* flux plots for the EMT method are produced surface by
+         surface through the GetPFT() entry point (as for the DSI
+         and overlap methods); self terms are included, matching
+         the GetPFTMatrix() path used when no plots are requested */
+      for(int DestSurface=0; DestSurface<NumSurfaces; DestSurface++)
+       {
+         FluxFileName = std::string(GetFileBase(G->GeoFileName)) + "."
+                       + G->Surfaces[SourceSurface]->Label + "To"
+                       + G->Surfaces[DestSurface]->Label + ".PFTFlux.pp";
+         PFTOpts->FluxFileName = FluxFileName.data();
+
+         double Flux[NUMPFT]{};
+         PFTOpts->TInterior=SNEQD->TInt[DestSurface];
+         PFTOpts->TExterior=SNEQD->TExt[DestSurface];
+         G->GetPFT(DestSurface, nullptr, Omega, Flux, PFTOpts);
+         PFTMatrix->SetEntriesD(DestSurface, ":", Flux);
+       };
    }
   else
    {

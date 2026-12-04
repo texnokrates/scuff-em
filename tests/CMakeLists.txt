@@ -252,6 +252,17 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/examples/SolidSphere/Sphere_138.msh"
     )
     set_tests_properties(MultiFieldPFT PROPERTIES TIMEOUT 300)
+
+    # Regression test for scuff-neq --PlotFlux with the EMTPFT method:
+    # per-edge flux visualization files (upstream issue #115).
+    add_test(NAME ScuffNEQPlotFlux
+      COMMAND "${CMAKE_COMMAND}" -E env
+        "OMP_NUM_THREADS=${SCUFF_TEST_OMP_THREADS}"
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/TestScuffNEQPlotFlux.py"
+        "$<TARGET_FILE:scuff-neq>"
+    )
+    set_tests_properties(ScuffNEQPlotFlux PROPERTIES TIMEOUT 300)
   endif()
 endif()
 

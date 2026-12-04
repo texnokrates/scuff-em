@@ -15,12 +15,23 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "BZIntegration.h"
 #include "libscuff.h"
 #include "GBarAccelerator.h"
 
 using namespace scuff;
+
+namespace scuff
+{
+/* internal free function (defined in EMTPFT.cc, not in a public header) */
+HMatrix *GetEMTPFTMatrix(RWGGeometry *G, cdouble Omega, IncField *IF,
+                         HVector *KNVector, HMatrix *DRMatrix,
+                         HMatrix *PFTMatrix, bool Interior,
+                         int EMTPFTIMethod, bool Itemize,
+                         double *PFTByEdge);
+}
 
 namespace {
 
@@ -268,6 +279,76 @@ void Test1DEwaldHighFreq()
 
 } // namespace
 
+/***************************************************************/
+/* EMTPFT per-edge flux decomposition (upstream issue #115):   */
+/* the per-edge contributions returned via GetEMTPFTMatrix's   */
+/* PFTByEdge argument must sum to the surface-level PFT matrix.*/
+/***************************************************************/
+void TestEMTPFTByEdge()
+{
+  std::unique_ptr<RWGGeometry> G(new RWGGeometry("TwoOctahedra.scuffgeo"));
+  CHECK(G->NumSurfaces == 2);
+  CHECK(G->TotalEdges == 24);
+  cdouble Omega = cdouble(0.5, 0.0);
+
+  /* Arbitrary (nonphysical) surface currents: the decomposition is an
+     algebraic identity and must hold for any KN vector. */
+  auto KN = std::make_unique<HVector>(G->TotalBFs, LHM_COMPLEX);
+  for (int n = 0; n < G->TotalBFs; n++)
+    KN->SetEntry(n, cdouble(1.0 / (1 + n), 0.25 * (n % 5)));
+
+  /* A plane-wave incident field exercises the extinction path. */
+  PlaneWave PW;
+  PW.SetFrequency(Omega);
+
+  /* EHDERIVATIVES1 fills all integrand slots; the default
+     EHDERIVATIVES2 leaves the torque-2 slots uninitialized
+     (a documented pre-existing EMTPFT defect). */
+  int Method = SCUFF_EMTPFTI_EHDERIVATIVES1;
+
+  auto PFTMatrix = std::make_unique<HMatrix>(G->NumSurfaces, NUMPFT, LHM_COMPLEX);
+  std::vector<double> EdgePFT(static_cast<size_t>(G->TotalEdges) * NUMPFT);
+  GetEMTPFTMatrix(G.get(), Omega, &PW, KN.get(), nullptr, PFTMatrix.get(),
+                  false, Method, false, EdgePFT.data());
+
+  /* the per-edge contributions must sum to the totals */
+  for (int ns = 0; ns < G->NumSurfaces; ns++)
+    for (int nq = 0; nq < NUMPFT; nq++)
+      {
+        double Sum = 0.0;
+        for (int neTot = 0; neTot < G->TotalEdges; neTot++)
+          {
+            int nsEdge = 0, ne = 0, KNIndex = 0;
+            G->ResolveEdge(neTot, &nsEdge, &ne, &KNIndex);
+            if (nsEdge == ns)
+              Sum += EdgePFT[static_cast<size_t>(neTot) * NUMPFT + nq];
+          }
+        double Total = PFTMatrix->GetEntryD(ns, nq);
+        if (!(std::fabs(Sum - Total)
+              <= 1e-8 * (std::fabs(Sum) + std::fabs(Total)) + 1e-10))
+         { NumChecks++; NumFailures++;
+           std::fprintf(stderr,
+                        "FAIL %s:%i: surface %i column %i: edge sum %.12e vs total %.12e\n",
+                        __FILE__, __LINE__, ns, nq, Sum, Total);
+         }
+        else
+         ++NumChecks;
+      }
+
+  /* calling without the per-edge argument must reproduce the same
+     totals (identical addends up to OpenMP reduction order) */
+  auto PFTMatrix2 = std::make_unique<HMatrix>(G->NumSurfaces, NUMPFT, LHM_COMPLEX);
+  GetEMTPFTMatrix(G.get(), Omega, &PW, KN.get(), nullptr, PFTMatrix2.get(),
+                  false, Method, false, nullptr);
+  for (int ns = 0; ns < G->NumSurfaces; ns++)
+    for (int nq = 0; nq < NUMPFT; nq++)
+      {
+        double V1 = PFTMatrix->GetEntryD(ns, nq);
+        double V2 = PFTMatrix2->GetEntryD(ns, nq);
+        CHECK(std::fabs(V1 - V2) <= 1e-6 * (std::fabs(V1) + std::fabs(V2)) + 1e-10);
+      }
+}
+
 int main()
 {
   TestSingleSurfaceDestructor();
@@ -275,6 +356,7 @@ int main()
   TestPeriodicNullKBlochGuards();
   TestBZIntegration();
   Test1DEwaldHighFreq();
+  TestEMTPFTByEdge();
 
   std::printf("%s: %i checks, %i failures\n",
               NumFailures ? "FAILED" : "PASSED", NumChecks, NumFailures);
