@@ -491,22 +491,34 @@ void GetExtinctionPFTT(RWGGeometry *G, HVector *KN,
 #pragma omp parallel for schedule(dynamic,1), num_threads(NT)
 #endif
   for(int neTot=0; neTot<G->TotalEdges; neTot++)
-   { 
+   {
      int ns, ne, KNIndex;
      RWGSurface *S = G->ResolveEdge(neTot, &ns, &ne, &KNIndex);
-  
-     // TODO: this will fail if the IF chain contains multiple
-     //       field sources in different regions
-     if (IF->RegionIndex != S->RegionIndices[ Interior ? 1 : 0 ] )
-      continue;
+     int RegionIndex = S->RegionIndices[ Interior ? 1 : 0 ];
 
      cdouble KStar, NStar;
      G->GetKNCoefficients(KN, ns, ne, &KStar, &NStar);
      KStar=conj(KStar);
      NStar=conj(NStar);
 
+     /*--------------------------------------------------------------*/
+     /*- extinction is linear in the incident fields, so the total  -*/
+     /*- extinction is the sum of the contributions of all field    -*/
+     /*- sources in the IF chain. As in AssembleRHSVector, each     -*/
+     /*- source contributes only to surfaces bounding its own region.*/
+     /*--------------------------------------------------------------*/
      cdouble QKQN[2*NUMPFTT];
-     GetExtinctionPFTIntegrals(G, ns, ne, IF, Omega, QKQN);
+     memset(QKQN, 0, sizeof(QKQN));
+     for(IncField *IFD=IF; IFD; IFD=IFD->Next)
+      {
+        if (IFD->RegionIndex != RegionIndex)
+         continue;
+        cdouble QKQN1[2*NUMPFTT];
+        GetExtinctionPFTIntegrals(G, ns, ne, IFD, Omega, QKQN1);
+        for(int nq=0; nq<2*NUMPFTT; nq++)
+         QKQN[nq] += QKQN1[nq];
+      };
+
      cdouble *QK=QKQN + 0*NUMPFTT;
      cdouble *QN=QKQN + 1*NUMPFTT;
 

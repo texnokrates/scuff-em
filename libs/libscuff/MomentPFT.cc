@@ -182,10 +182,29 @@ void GetExtinctionMomentPFT(RWGGeometry *G, int ns,
                             IncField *IF, cdouble Omega,
                             HMatrix *PM, double PFT[NUMPFT])
 {
-  // get incident fields and derivatives at body origin
-  cdouble EH[6], dEH[3][6];
-  IF->GetFields(G->Surfaces[ns]->Origin, EH);
-  IF->GetFieldGradients(G->Surfaces[ns]->Origin, dEH);
+  /*--------------------------------------------------------------*/
+  /*- extinction is linear in the incident fields, so the total  -*/
+  /*- extinction is the sum of the contributions of all field    -*/
+  /*- sources in the IF chain. As in AssembleRHSVector, each     -*/
+  /*- source contributes only to objects in its own region.      -*/
+  /*--------------------------------------------------------------*/
+  int SurroundingRegion=G->Surfaces[ns]->RegionIndices[0];
+  cdouble EH[6]={0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+  cdouble dEH[3][6];
+  memset(dEH, 0, sizeof(dEH));
+  for(IncField *IFD=IF; IFD; IFD=IFD->Next)
+   {
+     if (IFD->RegionIndex != SurroundingRegion)
+      continue;
+     cdouble EH1[6], dEH1[3][6];
+     IFD->GetFields(G->Surfaces[ns]->Origin, EH1);
+     IFD->GetFieldGradients(G->Surfaces[ns]->Origin, dEH1);
+     for(int nc=0; nc<6; nc++)
+      EH[nc] += EH1[nc];
+     for(int i=0; i<3; i++)
+      for(int nc=0; nc<6; nc++)
+       dEH[i][nc] += dEH1[i][nc];
+   };
 
   GetMomentFieldPFT(PM, ns, Omega, EH, dEH, PFT);
 }

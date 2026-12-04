@@ -239,6 +239,19 @@ if(BUILD_TESTING)
         "$<TARGET_FILE:scuff-neq>"
     )
     set_tests_properties(ScuffNEQDSI PROPERTIES TIMEOUT 900)
+
+    # Regression test for scuff-scatter PFT methods with multiple summed
+    # incident fields: EMTPFT/MomentPFT extinction must sum over the whole
+    # IncField chain (upstream issue #232).
+    add_test(NAME MultiFieldPFT
+      COMMAND "${CMAKE_COMMAND}" -E env
+        "OMP_NUM_THREADS=${SCUFF_TEST_OMP_THREADS}"
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/TestMultiFieldPFT.py"
+        "$<TARGET_FILE:scuff-scatter>"
+        "${PROJECT_SOURCE_DIR}/examples/SolidSphere/Sphere_138.msh"
+    )
+    set_tests_properties(MultiFieldPFT PROPERTIES TIMEOUT 300)
   endif()
 endif()
 
