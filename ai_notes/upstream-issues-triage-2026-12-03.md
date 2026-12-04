@@ -1,4 +1,4 @@
-# Upstream `HomerReid/scuff-em` Open Issues Triage (2026-12-03)
+# Upstream `HomerReid/scuff-em` Open Issues Triage (2026-12-03; updated 2026-12-04)
 
 Triage of open issues on <https://github.com/HomerReid/scuff-em/issues> as of 2026-12-03 (102 open non-PR issues total; 19 installation/packaging/build-environment issues excluded, along with pure usage/documentation/Python-wrapper questions).
 
@@ -10,10 +10,10 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 
 | Status | Issues |
 |---|---|
-| **Fixed in our fork** | #250/#184 (GMSH MSH v4), #246 (`scuff-integrate` `.SRFlux` `DataColumn 0`), #245 (`--TransFile` in `scuff-scatter` & `scuff-ldos`), #217 (`LATTICE` in `scuff-neq` + periodic `libscuff`/`libTriInt` fixes), #231 (`scuff-rf` `--FVMesh`), #190 (`scuff-rf` port files), #237/#229/#180 (`scuff-integrate` `.SIFlux` integration), #47 (LU-factorized `HMatrix` HDF5 round trip) |
+| **Fixed in our fork** | #250/#184 (GMSH MSH v4), #246 (`scuff-integrate` `.SRFlux` `DataColumn 0`), #245 (`--TransFile` in `scuff-scatter` & `scuff-ldos`), #217 (`LATTICE` in `scuff-neq` + periodic `libscuff`/`libTriInt` fixes), #231 (`scuff-rf` `--FVMesh`), #190 (`scuff-rf` port files), #237/#229/#180 (`scuff-integrate` `.SIFlux` integration), #47 (LU-factorized `HMatrix` HDF5 round trip), #234 (`scuff-rf` NULL `FILE*` on unwritable output paths), #218 (1D Ewald `EOpt` overflow for fine 1D periodic fibers), #155 (`scuff-neq` `--DSIPoints`/`--DSIMesh` dispatch + unchecked file opens) |
 | **Partially addressed in our fork** | #22 (PFT unit tests), #18 (const-correctness), #141 (`scuff-tmatrix` factor/units) |
 | **Reproduced / Confirmed still present** | #232, #117, #236/#211/#145, #98 |
-| **Not yet tested (nontrivial / needs full repro)** | #247, #243, #234, #218, #208, #171, #155, #144, #139, #130, #120, #115, #96, #82, #64, #58, #57, #54, #29, #24 |
+| **Not yet tested (nontrivial / needs full repro)** | #247, #243, #208, #171, #144, #139, #130, #120, #115, #96, #82, #64, #58, #57, #54, #29, #24 |
 | **Open functionality gaps** | #173, #143, #44/#38 |
 
 ---
@@ -122,6 +122,44 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 
 ---
 
+## 2b. Issues Fixed in Our Fork (Third Batch, 2026-12-04)
+
+### #234 — Segfault while running `scuff-rf` test case (NULL `FILE*` in `setvbuf`)
+- **Link:** <https://github.com/HomerReid/scuff-em/issues/234>
+- **Summary:** `scuff-rf` (the `YagiUdaAntennas` `RunScript.SZParms` scenario) crashed with SIGSEGV in `__GI__IO_setbuffer` called on a null `FILE*` from `scuff-rf.cc`. The reporter ran the installed example from a directory where output-file creation fails.
+- **Reproduction (2026-12-04):** Running `scuff-rf --ZParameters --SParameters` with the CWD (or the directory implied by the output file base) unwritable/read-only — e.g. an installed `share/scuff-em/examples/YagiUdaAntennas` directory — makes `CreateUniqueFile()` return `nullptr`, and `scuff-rf.cc` passed it straight to `setvbuf()`. Reproduced on `oc` under UBSan: "null pointer passed as argument 1, which is declared to never be null" at the `setvbuf` call.
+- **Root causes & fixes (2026-12-04):**
+  1. `CreateUniqueFile()` (`libs/libhrutil/libhrutil.cc`) had no failure contract: it could return `nullptr` (unwritable directory, null/empty base, name too long, all `MAXSTR` candidate names existing) with no `errno` guarantee, and it clobbered `errno` by writing the `FileName` out-param after the failed `fopen`. Now annotated `gsl::owner<FILE *>`, rejects null/empty bases (`EINVAL`), detects `snprintf` truncation (`ENAMETOOLONG`), reports exhaustion (`EEXIST`), preserves `errno` across the out-param write, and emits the collision warning only when the replacement file actually opened.
+  2. `applications/scuff-rf/scuff-rf.cc` never checked `CreateUniqueFile()` / `vfopen()` results: `ZParFile`, `SParFile`, and `MomentFile` now go through RAII `std::unique_ptr<FILE, int (*)(FILE *)>` with `ErrExit(..., strerror(errno))` before `setvbuf`/`fprintf`; `ProcessEPFile`'s `FieldFile` (`applications/scuff-rf/OutputModules.cc`) likewise. Output names now honor `--FileBase` consistently (`.zparms`/`.sparms`/`.moments`/`.ports.pp` previously derived from the geometry filename, contradicting the `--FileBase` documentation).
+  3. Additional defects fixed in the touched code: `getenv("HOST")` is null when `HOST` is unset (passed to `Log`'s `%s`); the multi-port `# %i, %i real, imag Z_{NN}` header printed `NumPorts+1` instead of `NumPorts`; and `SignalHandler` (`libhrutil.cc`) flagged stderr as locally-opened when no log file was configured (benign `fclose(stderr)` guard).
+- **Verification:** New `create unique file` unit tests in `tests/unit/TestMain.cc` (successive `.1` suffixing, unwritable path returning `nullptr` with preserved `errno` and populated attempted name, `EINVAL` for null/empty base); new Part 3 in `tests/TestScuffRF.py` runs `--ZParameters --SParameters` in a read-only directory, expecting a clean nonzero exit with the explicit file-open diagnostic (previously SIGSEGV), followed by a successful run from that same read-only directory with `--FileBase` pointing into a writable directory. `ScuffRF`/`ScuffRF190`/`UnitTests` green on both verification builds.
+
+### #218 — `*** stack smashing detected ***` in `scuff-scatter` on dense periodic cylinder mesh
+- **Link:** <https://github.com/HomerReid/scuff-em/issues/218>
+- **Summary:** Stack smashing in `scuff-scatter` for an infinitely extended 1D-periodic cylindrical fiber when the mesh is refined for wavelengths 0.2–2 um, in particular for x-polarized incidence.
+- **Status of the historical overflows on `oc` (2026-12-04):** Both upstream stack overflows in this path are already fixed here: `GFullTwiddle1D()` (`libs/libscuff/GBarVDEwald.cc`) declared `cdouble K[2]` while requesting 3 Bessel orders from `AmosBessel` (upstream PR #222; our copy already uses `K[3]`), and the fixed `double RhoPoints[1000]` in the 1D path of `CreateGBarAccelerator()` was replaced by `std::vector<double>` during the #217 fix. A dense 1D cylinder repro (R=1 um, L=0.25 um, λ=2.0/0.2 um normal and 0.5 um oblique, x-polarized) runs without any sanitizer memory finding.
+- **Third defect found by the repro (fixed 2026-12-04):** At λ=0.2 um (Ω=10π) the same run produced **all-NaN scattered fields**, traced to the 1D Ewald separation-parameter choice in `GetRLBasis()` (`libs/libscuff/GBarVDEwald.cc`):
+  1. `E1 = abs(k)/20.0` aimed for H = |k|/(2E) = 10, i.e. `exp(k^2/(4E^2)) = e^100 ≈ 2.7e43`, and the `E < E1 : E > E2` cascade let `E2 = 1.2/Rho` pull E *below* E1, so `exp(k^2/(4E^2))` overflowed to Inf/NaN inside `GetEEF`/`erfc_s`, poisoning both the Ewald sums and the interpolation-grid sampling.
+  2. The NaN grid-spacing probes then made `GetOptimalGridSpacing1D` return non-finite `DeltaRho`, driving `nRho` past 1000 points — i.e. exactly the upstream `RhoPoints[1000]` stack-smashing trigger (and, before PR #222, the `K[2]` overflow fires for `Rho*E > 4.5`).
+- **Fixes (2026-12-04):** `GetRLBasis()` 1D path now enforces `E >= sqrt(max(0,Re(k^2)))/6` *after* the `E2` cap (H^2 = Re(k^2)/(4E^2) <= 9), and when `Rho*E > 3.5` raises E so that the `Rho*E > 4.5` switch to the Bessel-K `GFullTwiddle1D()` branch happens with `GShort` negligible (`Rho^2*E^2 - Re(k^2)/(4E^2) >= 25`, since that branch omits the `GShort` correction). `GFullTwiddle1D()` now selects the `-i|kt|` branch for real-negative `kt^2` (k real, |kx| < k) — the analytic continuation from lossy k; the principal `sqrt` picks the non-radiating `+i|kt|` side — verified against a brute-force Bloch lattice sum with lossy k to 1e-8, and zero-initializes the AmosBessel result array. `CreateGBarAccelerator()` replaced the `new[]`/`delete` `XPoints` pair with `std::vector`, guards `nx`/`DeltaRho` against non-finite spacing probes, and `DestroyGBarAccelerator()` now also deletes the `SCUFF_GBAR_NDINTERP` `InterpND` table (leaked since that path was added) and accepts `nullptr`.
+- **Verification:** New `Test1DEwaldHighFreq` in `tests/unit/GeometryTest.cc` (GBarVDEwald finiteness and E-invariance across k = π..15π, lossy, and purely imaginary k at Rho up to 2, plus interpolation-vs-direct `GetGBar` accuracy on the fine 1D cylinder regime); new `tests/TestPeriodicCylinder.py` CTest (`PeriodicCylinder`) running `scuff-scatter` on a 1D-periodic cylinder at λ = 2.0/0.2 um normal and 0.5 um oblique incidence, checking finite nonzero scattered fields and exact period-invariance (L=0.25 vs L=0.50, at ω=3.5π, away from the L=0.50 Rayleigh/Wood anomaly where the physical results legitimately differ). `PeriodicNEQ` (analytical multilayer comparisons) stays green.
+
+### #155 — `scuff-neq` segfault (`received signal 11`) on `SiO2Spheres` example
+- **Link:** <https://github.com/HomerReid/scuff-em/issues/155>
+- **Summary:** Running the `examples/SiO2Spheres` example in `scuff-neq` crashed with SIGSEGV. Homer Reid's only comment attributes the report to the example scripts predating the `scuff-neq`/`scuff-integrate` CLI split.
+- **Forensics (2026-12-04):** The attached `scuff-neq.log` shows both crashes inside `GetDSIPFTTrace` → `LogC` → `_IO_fprintf` immediately after the `Computing DSIPFT:` message. Git history pins the root cause: upstream commit `9c5be900` (2017-08-26) reordered `LogC()` (`libs/libhrutil/libhrutil.cc`) to `fprintf(f, ...)` *before* `f = fopen(LogFileName, "r+")`, so the first `LogC()` call in a process — which for `scuff-neq --DSIPoints ...` happens right at the top of `GetDSIPFTTrace` — crashed on the uninitialized `FILE*`. Upstream itself fixed this 11 days later in `7db04d24`, and our `Log*` functions have since been refactored into `DoLog()` (upstream `6def741a`), which checks every `fopen` result. The literal 2017 crash therefore cannot occur on `oc`.
+- **Live defects found by re-running the #155 workflow on `oc` (all fixed 2026-12-04):**
+  1. `--DSIPoints`/`--DSIPoints2` were silently ignored: `CreateSNEQData` (`applications/scuff-neq/CreateSNEQData.cc`) overwrote `SNEQD->PFTMethods[npm]` with `SCUFF_PFT_DSI` (1), defeating `GetSIFlux`'s `PFTMethod > 10` branch (`applications/scuff-neq/WriteFlux.cc`), so every Lebedev DSI run used the 302-point default (confirmed live: `--DSIPoints 110` logged `NC=302`).
+  2. Overloading `int PFTMethods[]` with raw Lebedev point counts collided with the `SCUFF_PFT_*` method ids: `--DSIPoints 6` silently ran `SCUFF_PFT_EMT_INTERIOR`, `--DSIPoints 14` matched no naming branch (uninitialized `PFTName`, UB).
+  3. With both `--DSIMesh` and `--DSIPoints` given, the Lebedev pass inherited the global `PFTOpts->DSIMesh` pointer instead of using its sphere cubature rule (only the first-listed method ran as intended).
+  4. Unchecked `fopen`/`vfopen` results throughout the `scuff-neq` output writers (`CreateSNEQData.cc`, `WriteFlux.cc`) and the DSIPFT plot paths (`libs/libscuff/DSIPFT.cc`: `GetDSIPFT` opened/`fclose`d a plot file unchecked; `GetDSIPFTTrace` `fprintf`ed to a possibly-null `FILE*` and leaked its `RWGSurface` on early exit).
+  5. `ErrExit(S->ErrMsg)` / `ErrExit(SNEQD->SRXMatrix->ErrMsg)` passed user-influenced strings as printf formats (`-Wformat-security`).
+  6. `doc/docs/examples/SiO2Spheres/RunScript` still used the long-removed `--Power --ZForce` options (the documentation half of Homer Reid's comment).
+- **Fixes (2026-12-04):** Replaced the overloaded-int method list with a typed `SNEQPFTMethod {Method, DSIPoints, UseDSIMesh, FileName}` vector carried in `SNEQData` (`applications/scuff-neq/scuff-neq.h`); `GetSIFlux` now sets `PFTOpts->PFTMethod/DSIPoints/DSIMesh` per entry (mesh variant uses the mesh, point variant uses exactly the requested Lebedev order, validated against `GetLebedevRule` at startup with clean `ErrExit`s); `GetLebedevRule()` (`libs/libTriInt/LebedevRules.cc`) returns `nullptr` for unsupported counts instead of calling `exit(1)` (its only in-repo caller, `GetSCRMatrix` in `DSIPFT.cc`, already diagnoses nullptr via `ErrExit`; libraries should not exit — same rationale as the overridable `ErrExit` handler); output files are opened through a checked RAII helper (`OpenAppendOrExit`, `ErrExit` + `strerror(errno)`) in both files; `SNEQData` now owns the geometry via `std::unique_ptr` and its strings via `std::string` (the bespoke destructor is gone); `DSIPFT.cc` plot paths check `fopen`, and `GetDSIPFTTrace` uses RAII for the plot stream and plot surface; the `ErrExit("%s", Msg)` format holes are closed; `RunScript` now passes `--EMTPFT` (all quantities are computed by default since the 2017 CLI change). Note: the orphaned `applications/scuff-neq/Quadrature.cc` (not compiled by any CMake target) still references the old `SNEQData` field types and would need updating if ever revived.
+- **Verification:** New CTest `tests/TestScuffNEQDSI.py` (`ScuffNEQDSI`) on a generated two-sphere icosphere geometry: `--DSIPoints 6`/`--DSIPoints2 14` log `NC=6)`/`NC=14)` and produce `.SIFlux.DSI6`/`.SIFlux.DSI14` (previously: uninitialized-name UB and silent NC=302); `--DSIMesh` + `--DSIPoints 50` + `--DSIPoints2 302` + `--EMTPFT` runs all four output files with the correct per-method cubatures; self-radiated power agrees EMTPFT vs DSIPFT-302 to <1% and DSI-50 vs DSI-302 to <15% (cubature convergence; the near-field cross flux is cubature-starved at this mesh and only checked for 12↔21 reciprocity); 11↔22 symmetry; stdin args-file invocation (`examples/SiO2Spheres/scuff-neq.args` style); clean rejection of `--DSIPoints 7`, `--DSIPoints -5`, and unwritable `--FileBase`. `PeriodicNEQ` (2D/1D periodic `scuff-neq` vs analytical formulas) stays green on both verification builds.
+
+---
+
 ## 3. Bugs Not Yet Tested (Nontrivial / Needs Further Repro)
 
 ### #247 — Inconsistent polarizability results on different machines using `scuff-static`
@@ -133,17 +171,7 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/243>
 - **Summary:** `scuff-scatter` outputs NaN for E-field of a periodic PEC beam using the `examples/SiliconBeams` unit-cell mesh, `lambda = 1 um`, `pwDirection 0 0 -1`, `pwPolarization 1 0 0`.
 - **Repro info:** Use `examples/SiliconBeams` mesh with `MATERIAL PEC`, `Omega = 2*pi`, and an `EPFile` near/on the beam.
-
-### #234 — Segmentation fault while running `scuff-rf` test case
-- **Link:** <https://github.com/HomerReid/scuff-em/issues/234>
-- **Summary:** `scuff-rf` segfaults immediately on a test case when built without HDF5.
-- **Repro info:** Run `scuff-rf` on `examples/` RF test cases under ASan (`build-asan/`).
-
-### #218 — `*** stack smashing detected ***` in `scuff-scatter` on dense periodic cylinder mesh
-- **Link:** <https://github.com/HomerReid/scuff-em/issues/218>
-- **Summary:** Stack buffer overflow (`*** stack smashing detected ***`) in `scuff-scatter` for an infinitely extended cylindrical fiber (1D periodic in x) when mesh is refined for wavelengths 0.2–2 um.
-- **Repro info:** 1D periodic cylinder with fine mesh in `scuff-scatter`, run under ASan (`build-asan/`) to pinpoint the fixed-size stack buffer.
-- **Note (2026-12-03):** The fixed-size `double RhoPoints[1000]` stack buffer overflow in the 1D path of `CreateGBarAccelerator` (`libs/libscuff/GBarAccelerator.cc`) was replaced with `std::vector<double>` during the #217 fix; likely the same root cause — verify with a dense 1D periodic cylinder mesh in `scuff-scatter` before marking #218 closed.
+- **Note (2026-12-04):** The #218 fix repaired 1D-periodic Ewald NaNs for dielectric fibers at short wavelengths (lossy-k continuation of `GFullTwiddle1D` and the `EOpt` cap); #243 is PEC at Ω=2π and needs its own repro.
 
 ### #208 — Problem with `TransFile` option in `scuff-cas3D`
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/208>
@@ -154,11 +182,6 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/171>
 - **Summary:** `scuff-ldos --geometry HalfSpace.scuffgeo --EPFile EPFile --OmegaFile OmegaValues.dat --HalfSpace File_Silver.txt --SkipBZIntegration` with an empty `.scuffgeo` fails / produces invalid output.
 - **Repro info:** Exact command and inputs (`EPFile`: `0 0 0.01`, empty `HalfSpace.scuffgeo`) are given in the issue.
-
-### #155 — `scuff-neq` segfault (`received signal 11`) on `SiO2Spheres` example
-- **Link:** <https://github.com/HomerReid/scuff-em/issues/155>
-- **Summary:** Running the `examples/SiO2Spheres` example in `scuff-neq` crashed with `SIGSEGV`.
-- **Repro info:** Run `examples/SiO2Spheres` with `build-asan/bin/scuff-neq`.
 
 ### #144 — `scuff-rf` fails on multi-material junction (`blade_antenna.zip`)
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/144>
