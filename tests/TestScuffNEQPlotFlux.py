@@ -4,7 +4,8 @@
 # Regression test for upstream issue #115: scuff-neq --PlotFlux produced
 # no visualization files when the PFT method was --EMTPFT (the EMT branch
 # of GetSIFlux never set the flux-file name, and GetEMTPFTMatrix had no
-# per-edge output at all).
+# per-edge output at all); scuff-scatter --PFTFile --PlotPFTFlux had the
+# same gap (WritePFTFile goes through GetPFTMatrix).
 #
 # Verifies, on a two-body geometry:
 #  1. scuff-neq --EMTPFT --PlotFlux writes one .PFTFlux.pp file per
@@ -12,6 +13,9 @@
 #  2. The .SIFlux totals computed with --PlotFlux match the totals of a
 #     run without --PlotFlux (up to OpenMP reduction-order noise).
 #  3. The pre-existing --OPFT --PlotFlux path still produces its files.
+#  4. scuff-scatter --PFTFile --PlotPFTFlux writes the EMT flux plot
+#     file with all 8 PFT views, and the .pft totals match the run
+#     without --PlotPFTFlux.
 
 import math
 import os
@@ -115,12 +119,25 @@ def assert_close(label, got, expected, rtol, atol):
             )
 
 
+def parse_pft_rows(path):
+    """Return list of 8-float PFT rows from a scuff-scatter .pft file."""
+    rows = []
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            rows.append([float(x) for x in line.split()[3:]])
+    return rows
+
+
 def main():
-    if len(sys.argv) != 2:
-        sys.stderr.write(f"Usage: {sys.argv[0]} <scuff-neq>\n")
+    if len(sys.argv) != 3:
+        sys.stderr.write(f"Usage: {sys.argv[0]} <scuff-neq> <scuff-scatter>\n")
         return 2
 
     scuff_neq = os.path.abspath(sys.argv[1])
+    scuff_scatter = os.path.abspath(sys.argv[2])
 
     with tempfile.TemporaryDirectory(prefix="scuff-neq-plotflux-test-") as tmp:
         with open(os.path.join(tmp, "Oct.msh"), "w", encoding="utf-8") as f:
@@ -161,6 +178,30 @@ def main():
         for name in VIEWS:
             if not any(v.startswith(name + "(") for v in views):
                 raise AssertionError(f"OPFT run: {path}: missing view {name}")
+
+        # 4. scuff-scatter --PFTFile --PlotPFTFlux writes the EMT flux
+        #    plots (via GetPFTMatrix's per-surface GetPFT path), and the
+        #    plotted totals match the unplotted run
+        sc_common = [scuff_scatter, "--geometry", geo, "--Omega", "0.1",
+                     "--pwDirection", "0", "0", "1",
+                     "--pwPolarization", "1", "0", "0"]
+        run_cmd(sc_common + ["--PFTFile", "scatter.pft", "--PlotPFTFlux"], tmp)
+        run_cmd(sc_common + ["--PFTFile", "scatter_noplot.pft"], tmp)
+        path = os.path.join(tmp, "scatter.pft.pp")
+        if not os.path.exists(path):
+            raise AssertionError(f"missing scuff-scatter EMT flux plot file {path}")
+        views = count_views(path)
+        for name in VIEWS:
+            if not any(v.startswith(name + "(") for v in views):
+                raise AssertionError(f"scuff-scatter EMT run: {path}: missing view {name}")
+        plotted = parse_pft_rows(os.path.join(tmp, "scatter.pft"))
+        unplotted = parse_pft_rows(os.path.join(tmp, "scatter_noplot.pft"))
+        if len(plotted) != len(unplotted) or not plotted:
+            raise AssertionError("scuff-scatter .pft row count differs between runs")
+        for n, (prow, urow) in enumerate(zip(plotted, unplotted)):
+            assert_close(f"scatter .pft row {n}", prow, urow, rtol=1e-6, atol=1e-12)
+        if abs(plotted[0][0]) < 1e-30:
+            raise AssertionError("scuff-scatter .pft: vanishing absorbed power")
 
     print("PASSED: ScuffNEQPlotFlux regression tests (upstream issue #115)")
     return 0

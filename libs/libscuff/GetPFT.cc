@@ -294,8 +294,19 @@ void RWGGeometry::GetPFTMatrix(HVector *KN, cdouble Omega,
   /***************************************************************/
   if (Options->PFTMethod==SCUFF_PFT_EMT)
    {
-     GetEMTPFTMatrix(this, Omega, IF, KN, DRMatrix,
-                     &PFTMatrix, Options->Interior, Options->EMTPFTIMethod);
+     if (Options->FluxFileName==nullptr)
+      GetEMTPFTMatrix(this, Omega, IF, KN, DRMatrix,
+                      &PFTMatrix, Options->Interior, Options->EMTPFTIMethod);
+     else
+      /* per-edge flux plots are produced surface-by-surface through
+         GetPFT (whose EMT branch fills its ByEdge arrays from
+         GetEMTPFTMatrix's per-edge output); the totals are the same
+         as the single-call path */
+      for(int ns=0; ns<NumSurfaces; ns++)
+       { double PFT[NUMPFT];
+         GetPFT(ns, KN, Omega, PFT, Options);
+         PFTMatrix.SetEntriesD(ns,":",PFT);
+       };
    }
   else if (Options->PFTMethod==SCUFF_PFT_MOMENTS)
    {
