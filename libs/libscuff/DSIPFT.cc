@@ -568,16 +568,14 @@ void GetDSIPFT(RWGGeometry *G, cdouble Omega, double *kBloch,
   /***************************************************************/
   /***************************************************************/
   if (ByPanel)
-   { 
+   {
      static const char *PFTNames[8]
       ={"PAbs","PScat","FX","FY","FZ","TX","TY","TZ"};
 
-     FILE *f=fopen(PlotFileName,"a");
      for(int nq=0; nq<NUMPFT; nq++)
       BS->PlotScalarDensity(ByPanel[nq], 1, PlotFileName,
                             "%s(%s)",PFTNames[nq],z2s(Omega));
-     fclose(f);
-     
+
      free(ByPanel[0]); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
      free(ByPanel);    // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
    };
@@ -661,33 +659,37 @@ void GetDSIPFTTrace(RWGGeometry *G, cdouble Omega, HMatrix *DRMatrix, double *kB
   /*--------------------------------------------------------------*/
   /*--------------------------------------------------------------*/
   /*--------------------------------------------------------------*/
-  if (DSIMesh && PlotFileName)
-   { 
+  if (DSIMesh != nullptr && PlotFileName != nullptr)
+   {
      static const char *PFTNames[NUMPFT]
       ={"PAbs","PScat","FX","FY","FZ","TX","TY","TZ"};
 
-     RWGSurface *BS=new RWGSurface(DSIMesh);
-     FILE *f=fopen(PlotFileName,"a");
+     auto BS = std::make_unique<RWGSurface>(DSIMesh);
+     std::unique_ptr<FILE, int (*)(FILE *)> f(fopen(PlotFileName,"a"), &fclose);
+     if (!f)
+      { Warn("could not open file %s (skipping DSIPFT plot)", PlotFileName);
+        return;
+      }
     for(int SubtractMean=0; SubtractMean<2; SubtractMean++)
      for(int nq=0; nq<NUMPFT; nq++)
-      { 
+      {
         if (nq==PFT_PSCAT) continue;
 
         const char *Suffix = (SubtractMean==0 ? "" : "Bar");
-         fprintf(f,"View \"%s%s(Omega=%s)\" {\n",PFTNames[nq],Suffix,z2s(Omega));
+         fprintf(f.get(),"View \"%s%s(Omega=%s)\" {\n",PFTNames[nq],Suffix,z2s(Omega));
         for(int np=0; np<BS->NumPanels; np++)
-         { 
+         {
            RWGPanel *P=BS->Panels[np];
            double *X0   = BS->Panels[np]->Centroid;
            double *nHat = BS->Panels[np]->ZHat;
-           double *TV[3]; // triangle vertices
+           double *TV[3]{}; // triangle vertices
            TV[0]=BS->Vertices + 3*P->VI[0];
            TV[1]=BS->Vertices + 3*P->VI[1];
            TV[2]=BS->Vertices + 3*P->VI[2];
 
-           double XmXT[3];
+           double XmXT[3]{};
            VecSub(X0, XTorque, XmXT);
-           double PV[3], MST[9];
+           double PV[3]{}, MST[9]{};
            SRMatrix->GetEntriesD(np, "0:2",  PV);
            SRMatrix->GetEntriesD(np, "3:11", MST);
 
@@ -696,8 +698,8 @@ void GetDSIPFTTrace(RWGGeometry *G, cdouble Omega, HMatrix *DRMatrix, double *kB
               VecPlusEquals(MST, -1.0, MeanMST, 9);
             };
 
-           double PFlux, FFlux[3]; 
-           PFlux    = VecDot(PV, nHat);
+           double PFlux = VecDot(PV, nHat);
+           double FFlux[3]{};
            FFlux[0] = VecDot(MST + 0*3, nHat);
            FFlux[1] = VecDot(MST + 1*3, nHat);
            FFlux[2] = VecDot(MST + 2*3, nHat);
@@ -714,19 +716,16 @@ void GetDSIPFTTrace(RWGGeometry *G, cdouble Omega, HMatrix *DRMatrix, double *kB
               Val = XmXT[MP1]*FFlux[MP2] - XmXT[MP2]*FFlux[MP1];
             };
 
-           fprintf(f,"ST(%e,%e,%e,%e,%e,%e,%e,%e,%e) {%e,%e,%e};\n",
+           fprintf(f.get(),"ST(%e,%e,%e,%e,%e,%e,%e,%e,%e) {%e,%e,%e};\n",
                       TV[0][0], TV[0][1], TV[0][2],
                       TV[1][0], TV[1][1], TV[1][2],
                       TV[2][0], TV[2][1], TV[2][2],
                       Val,Val,Val);
          }; // for(int np=0; np<BS->NumPanels; np++)
-       fprintf(f,"};\n");
-       fprintf(f,"View[PostProcessing.NbViews-1].ShowElement=1;\n");
+       fprintf(f.get(),"};\n");
+       fprintf(f.get(),"View[PostProcessing.NbViews-1].ShowElement=1;\n");
    
       }; // for(int SubtractMean=0; SubtractMean<2; SubtractMean++), for(int nq=0; nq<NUMPFT; nq++)
-
-     delete BS;
-     fclose(f);
 
    }; // if (DSIMesh && PlotFileName)
 

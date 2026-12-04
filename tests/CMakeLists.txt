@@ -225,6 +225,18 @@ if(BUILD_TESTING)
         "$<TARGET_FILE:scuff-scatter>"
     )
     set_tests_properties(PeriodicCylinder PROPERTIES TIMEOUT 300)
+
+    # Regression test for scuff-neq --DSIPoints / --DSIPoints2 / --DSIMesh
+    # method dispatch, stdin args files, and unwritable output paths
+    # (upstream issue #155).
+    add_test(NAME ScuffNEQDSI
+      COMMAND "${CMAKE_COMMAND}" -E env
+        "OMP_NUM_THREADS=${SCUFF_TEST_OMP_THREADS}"
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/TestScuffNEQDSI.py"
+        "$<TARGET_FILE:scuff-neq>"
+    )
+    set_tests_properties(ScuffNEQDSI PROPERTIES TIMEOUT 300)
   endif()
 endif()
 

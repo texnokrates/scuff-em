@@ -47116,8 +47116,9 @@ double *GetLebedevRule(int NumPts)
      case 4802: return LR4802;
      case 5294: return LR5294;
      case 5810: return LR5810;
-     default: 
-      fprintf(stderr,"error: NumPts=%i unsupported in GetLebedevRule (aborting)\n",NumPts); 
-      exit(1);
+     default:
+      /* unsupported counts return nullptr (exit() is not allowed inside the
+         library; callers diagnose via ErrExit, e.g. GetSCRMatrix) */
+      return nullptr;
    };
 }

@@ -26,10 +26,25 @@
  *
  */
 
+#include <cerrno>
+#include <cstring>
 #include "scuff-neq.h"
 #include "libscuffInternals.h"
 
 #define II cdouble(0.0,1.0)
+
+namespace {
+using UniqueFile = std::unique_ptr<FILE, int (*)(FILE *)>;
+
+UniqueFile OpenAppendOrExit(const std::string &Path)
+{
+  UniqueFile f(fopen(Path.c_str(), "a"), &fclose);
+  if (!f)
+   ErrExit("could not open file %s for writing (%s)",
+           Path.c_str(), strerror(errno));
+  return f;
+}
+} // namespace
 
 /***************************************************************/
 /***************************************************************/
@@ -54,7 +69,7 @@ void ComputeDRMatrix(SNEQData *SNEQD, int SourceSurface)
 {
   Log("...computing DR matrix");
 
-  RWGGeometry *G  = SNEQD->G;
+  RWGGeometry *G  = SNEQD->G.get();
   HMatrix *M      = SNEQD->M.get();
   HMatrix *DR     = SNEQD->DRMatrix.get();
 
@@ -132,16 +147,16 @@ bool DoDSIAtThisFrequency(SNEQData *SNEQD, cdouble Omega)
 /* another, or 1 if the calculation was done.                  */
 /***************************************************************/
 int GetSIFlux(SNEQData *SNEQD, int SourceSurface, cdouble Omega,
-              double *kBloch, int PFTMethod, HMatrix *PFTMatrix,
+              double *kBloch, const SNEQPFTMethod &PFTEntry, HMatrix *PFTMatrix,
               bool SuppressPlot=false)
 {
-  RWGGeometry *G      = SNEQD->G;
+  RWGGeometry *G      = SNEQD->G.get();
   int NumSurfaces     = G->NumSurfaces;
   bool OmitSelfTerms  = SNEQD->OmitSelfTerms;
   HMatrix *DRMatrix   = SNEQD->DRMatrix.get();
   int DestOnly        = SNEQD->DestOnly;
 
-  if (     PFTMethod==SCUFF_PFT_DSI
+  if (     PFTEntry.Method==SCUFF_PFT_DSI
        && !DoDSIAtThisFrequency(SNEQD, Omega)
      ) return 0;
 
@@ -151,22 +166,25 @@ int GetSIFlux(SNEQData *SNEQD, int SourceSurface, cdouble Omega,
   PFTOptions *PFTOpts = &(SNEQD->PFTOpts);
   PFTOpts->DRMatrix   = DRMatrix;
   PFTOpts->kBloch     = kBloch;
+  PFTOpts->PFTMethod  = PFTEntry.Method;
 
-  if (PFTMethod>10)
-   { PFTOpts->PFTMethod = SCUFF_PFT_DSI;
-     PFTOpts->DSIPoints = PFTMethod;
+  if (PFTEntry.Method == SCUFF_PFT_DSI)
+   { if (PFTEntry.UseDSIMesh)
+      PFTOpts->DSIMesh = SNEQD->DSIMesh.empty() ? nullptr : SNEQD->DSIMesh.c_str();
+     else
+      { PFTOpts->DSIMesh   = nullptr;
+        PFTOpts->DSIPoints = PFTEntry.DSIPoints;
+      }
    }
-  else
-   PFTOpts->PFTMethod  = PFTMethod;
 
-  char FFNBuffer[200];
+  std::string FluxFileName;
   bool DoPlot = SNEQD->PlotFlux && !SuppressPlot;
-  PFTOpts->FluxFileName = DoPlot ? FFNBuffer : nullptr;
+  PFTOpts->FluxFileName = nullptr;
 
   /*--------------------------------------------------------------*/
   /*- do the PFT calculation           ---------------------------*/
   /*--------------------------------------------------------------*/
-  if (PFTMethod==SCUFF_PFT_EMT)
+  if (PFTEntry.Method==SCUFF_PFT_EMT)
    {
      G->GetPFTMatrix(nullptr, Omega, PFTOpts, *PFTMatrix);
    }
@@ -181,16 +199,17 @@ int GetSIFlux(SNEQData *SNEQD, int SourceSurface, cdouble Omega,
          continue;
 
         if(DoPlot)
-         snprintf(FFNBuffer,200,"%s.%sTo%s.PFTFlux.pp",
-                                 GetFileBase(G->GeoFileName),
-                                 G->Surfaces[SourceSurface]->Label,
-                                 G->Surfaces[DestSurface]->Label);
+         { FluxFileName = std::string(GetFileBase(G->GeoFileName)) + "."
+                        + G->Surfaces[SourceSurface]->Label + "To"
+                        + G->Surfaces[DestSurface]->Label + ".PFTFlux.pp";
+           PFTOpts->FluxFileName = FluxFileName.data();
+         }
 
-        double Flux[NUMPFT];
+        double Flux[NUMPFT]{};
         PFTOpts->TInterior=SNEQD->TInt[DestSurface];
         PFTOpts->TExterior=SNEQD->TExt[DestSurface];
-        G->GetPFT(DestSurface, 0, Omega, Flux, PFTOpts);
-        if (PFTMethod==SCUFF_PFT_DSI)
+        G->GetPFT(DestSurface, nullptr, Omega, Flux, PFTOpts);
+        if (PFTEntry.Method==SCUFF_PFT_DSI)
          Flux[PFT_PSCAT]=-Flux[PFT_PABS];
         PFTMatrix->SetEntriesD(DestSurface, ":", Flux);
       };
@@ -217,11 +236,11 @@ static bool IsActiveSource(const SNEQData *SNEQD, int nss)
 /***************************************************************/
 int GetBZIFDim(const SNEQData *SNEQD)
 {
-  const RWGGeometry *G = SNEQD->G;
+  const RWGGeometry *G = SNEQD->G.get();
   int NS = G->NumSurfaces;
   int NR = G->NumRegions;
   int NT = SNEQD->NumTransformations;
-  int NumPFTMethods = SNEQD->NumPFTMethods;
+  int NumPFTMethods = static_cast<int>(SNEQD->PFTMethods.size());
 
   int ActiveSources = 0;
   for (int nss = 0; nss < NS; nss++)
@@ -244,13 +263,13 @@ static void EvaluateFlux(SNEQData *SNEQD, cdouble Omega, double *kBloch,
   /***************************************************************/
   /* extract fields from SNEQData structure **********************/
   /***************************************************************/
-  RWGGeometry *G      = SNEQD->G;
+  RWGGeometry *G      = SNEQD->G.get();
   HMatrix *M          = SNEQD->M.get();
   HMatrix *const *TExt = SNEQD->TExt.data();
   HMatrix *const *TInt = SNEQD->TInt.data();
 
-  int NS              = SNEQD->G->NumSurfaces;
-  char *FileBase      = SNEQD->FileBase;
+  int NS              = G->NumSurfaces;
+  const std::string &FileBase = SNEQD->FileBase;
   bool CollectingBZ   = (FluxVector != nullptr);
   const char *ByKSuffix = CollectingBZ ? ".byOmegakBloch" : "";
 
@@ -353,14 +372,13 @@ static void EvaluateFlux(SNEQData *SNEQD, cdouble Omega, double *kBloch,
      /*- note: nss = 'num surface, source'                          -*/
      /*-       nsd = 'num surface, destination'                     -*/
      /*--------------------------------------------------------------*/
-     int NumPFTMethods         = SNEQD->NumPFTMethods;
-     int *PFTMethods           = SNEQD->PFTMethods;
+     size_t NumPFTMethods      = SNEQD->PFTMethods.size();
      HMatrix *PFTMatrix        = SNEQD->PFTMatrix.get();
      HMatrix *PFTByRegion      = SNEQD->PFTByRegion.get();
      auto *RegionRegionPFT = SNEQD->RegionRegionPFT.data();
      int NR = G->NumRegions;
-     if (RegionRegionPFT)
-      for(int npm=0; npm<NumPFTMethods; npm++)
+     if (RegionRegionPFT != nullptr)
+      for(size_t npm=0; npm<NumPFTMethods; npm++)
        RegionRegionPFT[npm]->Zero();
      for(int nss=0; nss<NS; nss++)
       {
@@ -373,10 +391,11 @@ static void EvaluateFlux(SNEQData *SNEQD, cdouble Omega, double *kBloch,
         // compute spatially-integrated flux quantities for
         // all destination objects using all requested 
         // calculation methods
-        for(int npm=0; npm<NumPFTMethods; npm++)
-         { 
+        for(size_t npm=0; npm<NumPFTMethods; npm++)
+         {
+           const SNEQPFTMethod &PFTEntry = SNEQD->PFTMethods[npm];
            int Status=GetSIFlux(SNEQD, nss, Omega, kBloch,
-                                PFTMethods[npm], PFTMatrix, CollectingBZ);
+                                PFTEntry, PFTMatrix, CollectingBZ);
            if (Status==0)
             { if (CollectingBZ)
                { for (int i = 0; i < NS*NUMPFT; i++)
@@ -385,23 +404,22 @@ static void EvaluateFlux(SNEQData *SNEQD, cdouble Omega, double *kBloch,
               continue;
             }
 
-           FILE *f=vfopen("%s%s","a",SNEQD->SIFluxFileNames[npm],ByKSuffix); // NOLINT(cppcoreguidelines-owning-memory)
+           UniqueFile f = OpenAppendOrExit(PFTEntry.FileName + ByKSuffix);
            for(int nsd=0; nsd<NS; nsd++)
-            { 
-              fprintf(f,"%s %e ",Tag,real(Omega));
-              if (kBloch) fprintVec(f,kBloch,G->LDim);
-              fprintf(f,"%i%i ",nss+1,nsd+1);
+            {
+              fprintf(f.get(),"%s %e ",Tag,real(Omega));
+              if (kBloch != nullptr) fprintVec(f.get(),kBloch,G->LDim);
+              fprintf(f.get(),"%i%i ",nss+1,nsd+1);
               for(int nq=0; nq<NUMPFT; nq++)
                { double Val = PFTMatrix->GetEntryD(nsd,nq);
-                 fprintf(f,"%+.8e ",Val);
+                 fprintf(f.get(),"%+.8e ",Val);
                  if (CollectingBZ)
                   FluxVector[OutIdx++] = Val;
                }
-              fprintf(f,"\n");
+              fprintf(f.get(),"\n");
             };
-           fclose(f); // NOLINT(cppcoreguidelines-owning-memory)
 
-           if (PFTByRegion)
+           if (PFTByRegion != nullptr)
             { GetPFTByRegion(G, PFTMatrix, *PFTByRegion);
               int nsr1 = G->Surfaces[nss]->RegionIndices[0]; // source region 1
               int nsr2 = G->Surfaces[nss]->RegionIndices[1]; // source region 2
@@ -425,33 +443,32 @@ static void EvaluateFlux(SNEQData *SNEQD, cdouble Omega, double *kBloch,
             HMatrix *DRMatrix  = SNEQD->DRMatrix.get();
             GetSRFluxTrace(G, SRXMatrix, Omega, DRMatrix, *SRFMatrix, kBloch);
 
-            FILE *f=vfopen("%s.SRFlux%s","a",FileBase,ByKSuffix); // NOLINT(cppcoreguidelines-owning-memory)
+            UniqueFile f = OpenAppendOrExit(FileBase + ".SRFlux" + ByKSuffix);
             for(int nx=0; nx<SRXMatrix->NR; nx++)
              {
-               double X[3], SRFlux[NUMSRFLUX];
+               double X[3]{}, SRFlux[NUMSRFLUX]{};
                SRXMatrix->GetEntriesD(nx,":",X);
                SRFMatrix->GetEntriesD(nx,":",SRFlux);
 
-               fprintf(f,"%s %e ",Tag,real(Omega));
-               if (kBloch) 
-                fprintVec(f, kBloch, G->LDim);
-               fprintf(f,"%e %e %e %i ",X[0],X[1],X[2],nss);
+               fprintf(f.get(),"%s %e ",Tag,real(Omega));
+               if (kBloch != nullptr)
+                fprintVec(f.get(), kBloch, G->LDim);
+               fprintf(f.get(),"%e %e %e %i ",X[0],X[1],X[2],nss);
                for(int nfc=0; nfc<NUMSRFLUX; nfc++)
                 { double Val = SRFMatrix->GetEntryD(nx,nfc);
-                  fprintf(f,"%e ",Val);
+                  fprintf(f.get(),"%e ",Val);
                   if (CollectingBZ)
                    FluxVector[OutIdx++] = Val;
                 }
-               fprintf(f,"\n");
+               fprintf(f.get(),"\n");
              };
-            fclose(f); // NOLINT(cppcoreguidelines-owning-memory)
           };
 
       }; // for(int nss=0; nss<NS; nss++)
 
-     if (PFTByRegion)
-      for(int npm=0; npm<NumPFTMethods; npm++)
-       { 
+     if (PFTByRegion != nullptr)
+      for(size_t npm=0; npm<NumPFTMethods; npm++)
+       {
          for(int nsr=0; nsr<NR; nsr++)
           for(int ndr=0; ndr<NR; ndr++)
            for(int nq=0; nq<NUMPFT; nq++)
@@ -460,21 +477,20 @@ static void EvaluateFlux(SNEQData *SNEQD, cdouble Omega, double *kBloch,
               RegionRegionPFT[npm]->AddEntry( 0*(NR+1) +     0, nq, PFT );
             };
 
-         FILE *f=vfopen("%s.byRegion%s","a",SNEQD->SIFluxFileNames[npm],ByKSuffix); // NOLINT(cppcoreguidelines-owning-memory)
+         UniqueFile f = OpenAppendOrExit(SNEQD->PFTMethods[npm].FileName + ".byRegion" + ByKSuffix);
          for(int nsr=0; nsr<=NR; nsr++) // ndr = number of destination region
           for(int ndr=0; ndr<=NR; ndr++) // ndr = number of destination region
-           { fprintf(f,"%s %e ",Tag,real(Omega));
-             if (kBloch) fprintVec(f,kBloch,G->LDim);
-             fprintf(f,"%i%i ",nsr,ndr);
+           { fprintf(f.get(),"%s %e ",Tag,real(Omega));
+             if (kBloch != nullptr) fprintVec(f.get(),kBloch,G->LDim);
+             fprintf(f.get(),"%i%i ",nsr,ndr);
              for(int nq=0; nq<NUMPFT; nq++)
               { double Val = RegionRegionPFT[npm]->GetEntryD( nsr*(NR+1) + ndr, nq);
-                fprintf(f,"%+.8e ",Val);
+                fprintf(f.get(),"%+.8e ",Val);
                 if (CollectingBZ)
                  FluxVector[OutIdx++] = Val;
               }
-             fprintf(f,"\n");
+             fprintf(f.get(),"\n");
            };
-          fclose(f); // NOLINT(cppcoreguidelines-owning-memory)
        };
          
 
@@ -522,12 +538,11 @@ void GetFluxBZIntegrand(void *pSNEQD, cdouble Omega, double *kBloch,
 void WriteBZIntegratedFlux(SNEQData *SNEQD, cdouble Omega,
                            const double *FluxVector)
 {
-  RWGGeometry *G    = SNEQD->G;
-  int NS            = G->NumSurfaces;
-  int NR            = G->NumRegions;
-  int NumPFTMethods = SNEQD->NumPFTMethods;
-  int *PFTMethods   = SNEQD->PFTMethods;
-  char *FileBase    = SNEQD->FileBase;
+  RWGGeometry *G          = SNEQD->G.get();
+  int NS                  = G->NumSurfaces;
+  int NR                  = G->NumRegions;
+  size_t NumPFTMethods    = SNEQD->PFTMethods.size();
+  const std::string &FileBase = SNEQD->FileBase;
 
   int Idx = 0;
   for (int nt = 0; nt < SNEQD->NumTransformations; nt++)
@@ -537,47 +552,45 @@ void WriteBZIntegratedFlux(SNEQData *SNEQD, cdouble Omega,
       { if (!IsActiveSource(SNEQD, nss))
          continue;
 
-        for (int npm = 0; npm < NumPFTMethods; npm++)
-         { if (PFTMethods[npm]==SCUFF_PFT_DSI && !DoDSIAtThisFrequency(SNEQD, Omega))
+        for (size_t npm = 0; npm < NumPFTMethods; npm++)
+         { const SNEQPFTMethod &PFTEntry = SNEQD->PFTMethods[npm];
+           if (PFTEntry.Method==SCUFF_PFT_DSI && !DoDSIAtThisFrequency(SNEQD, Omega))
             { Idx += NS * NUMPFT;
               continue;
             }
-           FILE *f = vfopen("%s", "a", SNEQD->SIFluxFileNames[npm]); // NOLINT(cppcoreguidelines-owning-memory)
+           UniqueFile f = OpenAppendOrExit(PFTEntry.FileName);
            for (int nsd = 0; nsd < NS; nsd++)
-            { fprintf(f, "%s %e %i%i ", Tag, real(Omega), nss+1, nsd+1);
+            { fprintf(f.get(), "%s %e %i%i ", Tag, real(Omega), nss+1, nsd+1);
               for (int nq = 0; nq < NUMPFT; nq++)
-               fprintf(f, "%+.8e ", FluxVector[Idx++]);
-              fprintf(f, "\n");
+               fprintf(f.get(), "%+.8e ", FluxVector[Idx++]);
+              fprintf(f.get(), "\n");
             }
-           fclose(f); // NOLINT(cppcoreguidelines-owning-memory)
          }
 
         if (SNEQD->SRXMatrix)
          { HMatrix *SRXMatrix = SNEQD->SRXMatrix.get();
-           FILE *f = vfopen("%s.SRFlux", "a", FileBase); // NOLINT(cppcoreguidelines-owning-memory)
+           UniqueFile f = OpenAppendOrExit(FileBase + ".SRFlux");
            for (int nx = 0; nx < SRXMatrix->NR; nx++)
-            { double X[3];
+            { double X[3]{};
               SRXMatrix->GetEntriesD(nx, ":", X);
-              fprintf(f, "%s %e %e %e %e %i ", Tag, real(Omega), X[0], X[1], X[2], nss);
+              fprintf(f.get(), "%s %e %e %e %e %i ", Tag, real(Omega), X[0], X[1], X[2], nss);
               for (int nfc = 0; nfc < NUMSRFLUX; nfc++)
-               fprintf(f, "%e ", FluxVector[Idx++]);
-              fprintf(f, "\n");
+               fprintf(f.get(), "%e ", FluxVector[Idx++]);
+              fprintf(f.get(), "\n");
             }
-           fclose(f); // NOLINT(cppcoreguidelines-owning-memory)
          }
       }
 
      if (SNEQD->PFTByRegion)
-      for (int npm = 0; npm < NumPFTMethods; npm++)
-       { FILE *f = vfopen("%s.byRegion", "a", SNEQD->SIFluxFileNames[npm]); // NOLINT(cppcoreguidelines-owning-memory)
+      for (size_t npm = 0; npm < NumPFTMethods; npm++)
+       { UniqueFile f = OpenAppendOrExit(SNEQD->PFTMethods[npm].FileName + ".byRegion");
          for (int nsr = 0; nsr <= NR; nsr++)
           for (int ndr = 0; ndr <= NR; ndr++)
-           { fprintf(f, "%s %e %i%i ", Tag, real(Omega), nsr, ndr);
+           { fprintf(f.get(), "%s %e %i%i ", Tag, real(Omega), nsr, ndr);
              for (int nq = 0; nq < NUMPFT; nq++)
-              fprintf(f, "%+.8e ", FluxVector[Idx++]);
-             fprintf(f, "\n");
+              fprintf(f.get(), "%+.8e ", FluxVector[Idx++]);
+             fprintf(f.get(), "\n");
            }
-         fclose(f); // NOLINT(cppcoreguidelines-owning-memory)
        }
    }
 }

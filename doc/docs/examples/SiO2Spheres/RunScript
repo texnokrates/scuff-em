@@ -5,7 +5,7 @@ do
   ARGS=""
   ARGS="${ARGS} --geometry SiO2Spheres_${N}.scuffgeo"
   ARGS="${ARGS} --OmegaFile OmegaFile"
-  ARGS="${ARGS} --Power --ZForce"
+  ARGS="${ARGS} --EMTPFT"
   ARGS="${ARGS} --DSIRadius 5"
   ARGS="${ARGS} --DSIPoints 302"
 

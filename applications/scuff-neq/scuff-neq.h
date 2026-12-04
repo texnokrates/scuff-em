@@ -29,6 +29,10 @@
 #ifndef SCUFFNEQ_H
 #define SCUFFNEQ_H
 
+#include <memory>
+#include <string>
+#include <vector>
+
 #include <libhrutil.h>
 #include <libhmat.h>
 #include <libscuff.h>
@@ -65,7 +69,16 @@ using namespace scuff;
 #define QMETHOD_CLIFF    1
 #define QMETHOD_TRAPSIMP 2
 
-#define MAXPFTMETHODS 6
+/****************************************************************/
+/* One requested spatially-integrated PFT calculation method.   */
+/****************************************************************/
+struct SNEQPFTMethod
+ {
+   int Method = SCUFF_PFT_EMT;     // SCUFF_PFT_EMT, SCUFF_PFT_OVERLAP, or SCUFF_PFT_DSI
+   int DSIPoints = 0;              // >0 for Lebedev-sphere DSI, 0 for DSIMesh/non-DSI
+   bool UseDSIMesh = false;        // true when this entry uses --DSIMesh
+   std::string FileName;
+ };
 
 /****************************************************************/
 /* SNEQData ('scuff-neq data') is a structure that contains all */
@@ -74,19 +87,14 @@ using namespace scuff;
 struct SNEQData
  {
    SNEQData() = default;
-   ~SNEQData()
-    { delete G; // NOLINT(cppcoreguidelines-owning-memory)
-      free(FileBase); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
-      for(int npm=0; npm<NumPFTMethods; npm++)
-       free(SIFluxFileNames[npm]); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
-    }
+   ~SNEQData() = default;
    SNEQData(const SNEQData &) = delete;
    SNEQData &operator=(const SNEQData &) = delete;
 
    /*--------------------------------------------------------------*/
    /*- information on the geometry and geometrical transforms     -*/
    /*--------------------------------------------------------------*/
-   RWGGeometry *G = nullptr;
+   std::unique_ptr<RWGGeometry> G;
    GTCList GTCs;
    int NumTransformations = 0;
    const char *WriteCache = nullptr;
@@ -107,9 +115,8 @@ struct SNEQData
    std::unique_ptr<HMatrix> PFTMatrix;
    std::unique_ptr<HMatrix> PFTByRegion;
    std::vector<std::unique_ptr<HMatrix>> RegionRegionPFT;
-   int NumPFTMethods = 0;
-   int PFTMethods[MAXPFTMETHODS]{};
-   char *SIFluxFileNames[MAXPFTMETHODS]{};
+   std::vector<SNEQPFTMethod> PFTMethods;
+   std::string DSIMesh;
 
    /*--------------------------------------------------------------*/
    /* storage for the BEM matrix and its subblocks.                */
@@ -132,7 +139,7 @@ struct SNEQData
    /*--------------------------------------------------------------*/
    /*- miscellaneous other options                                -*/
    /*--------------------------------------------------------------*/
-   char *FileBase = nullptr;
+   std::string FileBase;
    std::unique_ptr<HVector> DSIOmegaPoints;
    bool PlotFlux = false;       // generate flux plots
    bool OmitSelfTerms = false;
@@ -144,7 +151,7 @@ struct SNEQData
 /*- in CreateSNEQData.cc ---------------------------------------*/
 /*--------------------------------------------------------------*/
 std::unique_ptr<SNEQData> CreateSNEQData(const char *GeoFile, const char *TransFile,
-                                         const int *PFTMethods, int NumPFTMethods,
+                                         const std::vector<SNEQPFTMethod> &PFTMethods,
                                          const char *EPFile, const char *pFileBase,
                                          bool DoBZIntegration=false);
 

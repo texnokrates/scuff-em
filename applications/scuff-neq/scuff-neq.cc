@@ -160,17 +160,17 @@ int main(int argc, char *argv[])
   /*******************************************************************/
   /* determine which PFT methods were requested       ****************/
   /*******************************************************************/
-  std::vector<int> PFTMethods;
+  std::vector<SNEQPFTMethod> PFTMethods;
   if(EMTPFT)
-   PFTMethods.push_back(SCUFF_PFT_EMT);
+   PFTMethods.push_back({SCUFF_PFT_EMT, 0, false, {}});
   if(OPFT)
-   PFTMethods.push_back(SCUFF_PFT_OVERLAP);
+   PFTMethods.push_back({SCUFF_PFT_OVERLAP, 0, false, {}});
   if(!DSIMesh.empty())
-   PFTMethods.push_back(-SCUFF_PFT_DSI);
-  if(DSIPoints)
-   PFTMethods.push_back(DSIPoints);
-  if(DSIPoints2)
-   PFTMethods.push_back(DSIPoints2);
+   PFTMethods.push_back({SCUFF_PFT_DSI, 0, true, {}});
+  if(DSIPoints != 0)
+   PFTMethods.push_back({SCUFF_PFT_DSI, DSIPoints, false, {}});
+  if(DSIPoints2 != 0)
+   PFTMethods.push_back({SCUFF_PFT_DSI, DSIPoints2, false, {}});
 
   if (!DSIMesh.empty())
    PlotFlux=true;
@@ -227,13 +227,14 @@ int main(int argc, char *argv[])
   /*******************************************************************/
   bool DoBZIntegration = (OmegaKBPoints.get()==nullptr);
   auto SNEQD=CreateSNEQData(GeoFile.c_str(), TransFile.c_str(),
-                            PFTMethods.data(), static_cast<int>(PFTMethods.size()),
+                            PFTMethods,
                             EPFile.empty() ? nullptr : EPFile.c_str(),
                             FileBase.c_str(), DoBZIntegration);
-  RWGGeometry *G=SNEQD->G;
+  RWGGeometry *G=SNEQD->G.get();
   SNEQD->PlotFlux                = PlotFlux;
   SNEQD->OmitSelfTerms           = OmitSelfTerms;
-  SNEQD->PFTOpts.DSIMesh         = DSIMesh.empty() ? nullptr : DSIMesh.c_str();
+  SNEQD->DSIMesh                 = DSIMesh;
+  SNEQD->PFTOpts.DSIMesh         = SNEQD->DSIMesh.empty() ? nullptr : SNEQD->DSIMesh.c_str();
   SNEQD->PFTOpts.DSIRadius       = DSIRadius;
   SNEQD->PFTOpts.DSIFarField     = DSIFarField;
   SNEQD->DSIOmegaPoints          = DSIOmegaFile.empty() ? nullptr
