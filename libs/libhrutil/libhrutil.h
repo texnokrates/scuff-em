@@ -128,8 +128,8 @@ char *RemoveExtension(const char *s);
 char *GetFileExtension(const char *s);
 char *GetFileBase(const char *s);
 int Tokenize(char *s, char **Tokens, int MaxTokens,
-             const char *Separators=" \t\n", bool *Truncated=nullptr);
-sVec Tokenize(char *s, const char *Separators=" \t\n");
+             const char *Separators=" \t\n\r", bool *Truncated=nullptr);
+sVec Tokenize(char *s, const char *Separators=" \t\n\r");
 int StrCaseCmp(const char *s1, const char *s2);
 
 FILE *fopenPath(const char *Path, const char *FileName, const char *Mode, char **WhichDir=nullptr);

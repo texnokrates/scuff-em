@@ -236,6 +236,8 @@ int StrCaseCmp(const char *s1, const char *s2)
 /* given "Now is the time for all", return Tokens[0]="Now", */
 /* Tokens[1]="is", etc.                                     */
 /* Note that s is modified on return.                       */
+/* The default separator set includes \r so that files with */
+/* Windows (CRLF) line endings tokenize cleanly.            */
 sVec Tokenize(char *s, const char *Separators)
 { 
   sVec Tokens;

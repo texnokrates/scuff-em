@@ -263,6 +263,17 @@ if(BUILD_TESTING)
         "$<TARGET_FILE:scuff-neq>"
     )
     set_tests_properties(ScuffNEQPlotFlux PROPERTIES TIMEOUT 300)
+
+    # Regression test for scuff-static with Windows (CRLF) line endings
+    # in excitation and potential files (upstream issue #54).
+    add_test(NAME ScuffStatic
+      COMMAND "${CMAKE_COMMAND}" -E env
+        "OMP_NUM_THREADS=${SCUFF_TEST_OMP_THREADS}"
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/TestScuffStatic.py"
+        "$<TARGET_FILE:scuff-static>"
+    )
+    set_tests_properties(ScuffStatic PROPERTIES TIMEOUT 300)
   endif()
 endif()
 

@@ -169,6 +169,24 @@ void TestTokenize()
   NumTokens = Tokenize(EmptyLine, TruncatedTokens, 2, " \t\n", &Truncated);
   CHECK(NumTokens == 0);
   CHECK(!Truncated);
+
+  /* Windows (CRLF) line endings: \r must be part of the default
+     separator set so the final token on a line carries no \r
+     (upstream issue #54). */
+  char CRLFLine[] = "alpha beta gamma\r\n";
+  char *CRLFTokens[4] = {nullptr, nullptr, nullptr, nullptr};
+  NumTokens = Tokenize(CRLFLine, CRLFTokens, 4);
+  CHECK(NumTokens == 3);
+  CHECK_STRING(CRLFTokens[0], "alpha");
+  CHECK_STRING(CRLFTokens[1], "beta");
+  CHECK_STRING(CRLFTokens[2], "gamma");
+  CHECK(CRLFTokens[3] == nullptr);
+
+  /* CRLF text through the sVec overload as well. */
+  char CRLOnlyLabel[] = "ENDEXCITATION\r\n";
+  sVec CRLFVec = Tokenize(CRLOnlyLabel);
+  CHECK(CRLFVec.size() == 1);
+  CHECK_STRING(CRLFVec[0], "ENDEXCITATION");
 }
 
 void TestHMatrixSort()
