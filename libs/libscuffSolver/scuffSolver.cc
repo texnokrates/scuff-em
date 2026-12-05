@@ -70,8 +70,6 @@ void scuffSolver::InitSolver()
   PortList       = nullptr;
   NumPorts       = 0;
 
-  CachedPortCurrents   = nullptr;
-  CachedIF             = nullptr;
   OmegaSIE       = CACHE_DIRTY;
   OmegaPBFI      = CACHE_DIRTY;
 
@@ -87,14 +85,12 @@ void scuffSolver::InitSolver()
 /***************************************************************/
 scuffSolver::~scuffSolver()
 {
-  /* TBlockStorage / UBlocks / M / KN / PBFIMatrix / PPIMatrix free
-     automatically.  Mated surfaces share their block matrices, exactly
-     as in the geometry's FIBBI caches: only the Mate[ns]==-1 slots are
-     owned (TBlockStorage); TBlocks itself holds non-owning views.    */
+  /* TBlockStorage / UBlocks / M / KN / PBFIMatrix / PPIMatrix /
+     PortList / CachedPortCurrents / CachedIF free automatically.
+     Mated surfaces share their block matrices, exactly as in the
+     geometry's FIBBI caches: only the Mate[ns]==-1 slots are owned
+     (TBlockStorage); TBlocks itself holds non-owning views.         */
 
-  if (CachedPortCurrents) delete[] CachedPortCurrents;
-  if (CachedIF)     delete CachedIF;
-  if (PortList)     delete PortList;
   if (G)            delete G;
   if (SolverName)   free(SolverName);
 }
@@ -207,18 +203,16 @@ void scuffSolver::AddObject(const char *MeshFile, const char *Material, const ch
    ErrMsg=vstrdup("can't add metal traces to existing geometry file %s",scuffgeoFile);
 
   // check mesh
-  if (!ErrMsg) 
-   { RWGSurface *S = new RWGSurface(MeshFile);
-     if (S->ErrMsg) ErrMsg = strdup(S->ErrMsg);
-     delete S;
+  if (!ErrMsg)
+   { RWGSurface S(MeshFile);
+     if (S.ErrMsg) ErrMsg = strdup(S.ErrMsg);
    }
 
-  // check material 
+  // check material
   if (!ErrMsg && Material)
-   { MatProp *MP = new MatProp(Material);
-     if (MP->ErrMsg)
-      ErrMsg=strdup(MP->ErrMsg);
-     delete MP;
+   { MatProp MP(Material);
+     if (MP.ErrMsg)
+      ErrMsg=strdup(MP.ErrMsg);
    }
 
   // check transformation
@@ -667,8 +661,7 @@ void scuffSolver::DoSolve(IncField *IF, cdouble *PortCurrents)
      for(int np=0; np<NumPorts; np++)
       for(int nbf=0; nbf<NBF; nbf++)
        KN->AddEntry(nbf, PortCurrents[np]*PBFIMatrix->GetEntry(nbf,np));
-     if (CachedPortCurrents==nullptr) CachedPortCurrents = new cdouble[NumPorts]; // NOLINT(cppcoreguidelines-owning-memory) -- lazy cache, freed in destructor
-     memcpy(CachedPortCurrents, PortCurrents, NumPorts*sizeof(cdouble));
+     CachedPortCurrents.assign(PortCurrents, PortCurrents+NumPorts);
    }
   else if (IF)
    { G->AssembleRHSVector(Omega, IF, *KN);
@@ -677,12 +670,11 @@ void scuffSolver::DoSolve(IncField *IF, cdouble *PortCurrents)
         the unconditional casts used previously produced garbage for
         any other type (and overwrote the first copy with a second,
         wrong-typed one). */
-     if (CachedIF) delete CachedIF;
-     CachedIF=nullptr;
+     CachedIF.reset(nullptr);
      if ( PlaneWave *PW=dynamic_cast<PlaneWave *>(IF) )
-      CachedIF=new PlaneWave(*PW); // NOLINT(cppcoreguidelines-owning-memory) -- lazy cache, freed in destructor
+      CachedIF=std::make_unique<PlaneWave>(*PW);
      else if ( PointSource *PS=dynamic_cast<PointSource *>(IF) )
-      CachedIF=new PointSource(*PS); // NOLINT(cppcoreguidelines-owning-memory) -- lazy cache, freed in destructor
+      CachedIF=std::make_unique<PointSource>(*PS);
      else
       Warn("scuffSolver: warning: incident fields of this type are not "
            "cached (post-processing modules cannot retain them)");
@@ -747,7 +739,7 @@ void scuffSolver::PlotGeometry(const char *PPFormat, ...)
   for(unsigned nPort=0; nPort<PortList->Ports.size(); nPort++)
    for(int Pol=_PLUS; Pol<=_MINUS; Pol++)
     { 
-      RWGPort *Port = PortList->Ports[nPort];
+      RWGPort *Port = PortList->Ports[nPort].get();
       if (Port->PortEdges[Pol].size() == 0) continue;
 
       fprintf(f,"View \"Port %i %s terminal\" {\n",nPort+1, (Pol==_PLUS ? "positive" : "negative") );

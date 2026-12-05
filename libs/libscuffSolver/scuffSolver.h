@@ -39,6 +39,8 @@
 #include <libhrutil.h>
 
 #include <map>
+#include <memory>
+#include <vector>
 
 namespace scuff {
 
@@ -67,8 +69,8 @@ namespace scuff {
 /** Data structures used to describe ports on RF devices
  */
 /***************************************************************/
-using RWGPortEdge = struct RWGPortEdge
- { 
+struct RWGPortEdge
+ {
    int ns;       // RWGSurface on which port edge lies
    int ne;       // (encoded) index of exterior edge
    int nPort;    // RWGPort to which this edge belongs
@@ -80,27 +82,18 @@ using RWGPortEdge = struct RWGPortEdge
 
  };
 
-using RWGPortEdgeList = std::vector<RWGPortEdge *>;
+/* owns the RWGPortEdges it holds */
+using RWGPortEdgeList = std::vector<std::unique_ptr<RWGPortEdge>>;
 
-using RWGPort = struct RWGPort
- { RWGPortEdgeList PortEdges[NUMPOLARITIES];
+struct RWGPort
+ { std::vector<RWGPortEdge *> PortEdges[NUMPOLARITIES]; // non-owning views into RWGPortList::PortEdges
    double Perimeter[NUMPOLARITIES];
  };
 
-using RWGPortList = struct RWGPortList
- { std::vector<RWGPort *> Ports;
-   RWGPortEdgeList   PortEdges;
-   double            RMinMax[6]; // bounding box
-
-  /* PortList->PortEdges owns every RWGPortEdge.  The per-port lists
-     RWGPort::PortEdges hold non-owning copies of the same pointers, so
-     they must not be deleted here. */
-  ~RWGPortList()
-   { for(size_t np=0; np<Ports.size(); np++)
-      delete Ports[np];
-     for(size_t ne=0; ne<PortEdges.size(); ne++)
-      delete PortEdges[ne];
-   }
+struct RWGPortList
+ { std::vector<std::unique_ptr<RWGPort>> Ports;
+   RWGPortEdgeList PortEdges;   // owns every RWGPortEdge
+   double          RMinMax[6];  // bounding box
  };
 
 /***************************************************************/
@@ -216,7 +209,7 @@ public:
 
     // info on the geometry
     RWGGeometry *G;
-    RWGPortList *PortList;
+    std::unique_ptr<RWGPortList> PortList;
     int NumPorts;
 
     // internally stored variables
@@ -224,8 +217,8 @@ public:
     std::unique_ptr<HMatrix> PBFIMatrix; // port <--> basis-function interaction matrix
     std::unique_ptr<HMatrix> PPIMatrix;  // port <--> port interaction matrix
     std::unique_ptr<HVector> KN;         // set by most recent call to SolveSystem()
-    cdouble *CachedPortCurrents;  // set by most recent call to SolveSystem()
-    IncField *CachedIF;     // set by most recent call to SolveSystem()
+    std::vector<cdouble> CachedPortCurrents;  // set by most recent call to SolveSystem()
+    std::unique_ptr<IncField> CachedIF;       // set by most recent call to SolveSystem()
     cdouble OmegaSIE;       // frequencies at which M, PBFI/PP were last computed
     cdouble OmegaPBFI;
 
@@ -264,8 +257,8 @@ public:
 /***************************************************************/
 /***************************************************************/
 /***************************************************************/
-RWGPortList *ParsePortFile(RWGGeometry *G, const char *PortFileName);
-RWGPortList *ReadGDSIIPorts(RWGGeometry *G, const char *GDSIIFileName, iVec Layers);
+std::unique_ptr<RWGPortList> ParsePortFile(RWGGeometry *G, const char *PortFileName);
+std::unique_ptr<RWGPortList> ReadGDSIIPorts(RWGGeometry *G, const char *GDSIIFileName, iVec Layers);
 
 /***************************************************************/
 /** Routines for handling MOI (metal on insulator, i.e. thin

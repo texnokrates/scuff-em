@@ -767,7 +767,7 @@ HMatrix *scuffSolver::GetRFFields(HMatrix *XMatrix, HMatrix *PFMatrix)
   int NX           = XMatrix->NC;
 
   bool OmitBFTerms   = CheckEnv("SCUFF_RFFIELDS_PORTONLY");
-  bool OmitPortTerms = CachedPortCurrents==nullptr || CheckEnv("SCUFF_RFFIELDS_BFONLY");
+  bool OmitPortTerms = CachedPortCurrents.empty() || CheckEnv("SCUFF_RFFIELDS_BFONLY");
 
   int NBFEdges     = OmitBFTerms   ? 0 : G->TotalBFs;
   int NPortEdges   = OmitPortTerms ? 0 : PortList->PortEdges.size();
@@ -830,7 +830,7 @@ HMatrix *scuffSolver::GetRFFields(HMatrix *XMatrix, HMatrix *PFMatrix)
       }
      else
       { int nPE          = nEdge - NBFEdges;
-        RWGPortEdge *PE  = PortList->PortEdges[nPE];
+        RWGPortEdge *PE  = PortList->PortEdges[nPE].get();
         int nPort        = PE->nPort;
         double PolSign   = (PE->Pol==_PLUS ? 1.0 : -1.0);
         double Perimeter = PortList->Ports[nPort]->Perimeter[PE->Pol];

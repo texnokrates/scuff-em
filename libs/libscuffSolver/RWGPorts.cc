@@ -254,7 +254,7 @@ RWGPortEdgeList AddPointPort(RWGGeometry *G, double *X)
           S->HalfRWGEdges=(RWGEdge **)reallocEC(S->HalfRWGEdges, (S->NumHalfRWGEdges)*sizeof(RWGEdge *));
           S->HalfRWGEdges[S->NumHalfRWGEdges-1] = NewEdge;
         }
-       PortEdges.push_back(new RWGPortEdge(ns, ne, 0, 0, +1.0));
+       PortEdges.push_back(std::make_unique<RWGPortEdge>(ns, ne, 0, 0, +1.0));
      }
 
   return PortEdges;
@@ -263,7 +263,7 @@ RWGPortEdgeList AddPointPort(RWGGeometry *G, double *X)
 /***************************************************************/
 /***************************************************************/
 /***************************************************************/
-RWGPortList *ReadGDSIIPorts(RWGGeometry *G, const char *GDSIIFileName, iVec Layers)
+std::unique_ptr<RWGPortList> ReadGDSIIPorts(RWGGeometry *G, const char *GDSIIFileName, iVec Layers)
 {
 #ifndef HAVE_LIBGDSII
   (void) G; (void) GDSIIFileName; (void) Layers;
@@ -325,7 +325,7 @@ RWGPortList *ReadGDSIIPorts(RWGGeometry *G, const char *GDSIIFileName, iVec Laye
   fclose(f);
   printf("Wrote port list to %s.\n",PortFileName);
 
-  RWGPortList *PortList=ParsePortFile(G, PortFileName);
+  auto PortList=ParsePortFile(G, PortFileName);
   if (!CheckEnv("SCUFF_RETAIN_GDSII_PORTFILE"))
    unlink(PortFileName);
   return PortList;
@@ -340,7 +340,7 @@ RWGPortList *ReadGDSIIPorts(RWGGeometry *G, const char *GDSIIFileName, iVec Laye
 /*   NEGATIVE  A1 A2 A3 B1 B2 B3 ... Z1 Z2 Z3                  */
 /*  ENDPORT                                                    */
 /***************************************************************/
-RWGPortList *ParsePortFile(RWGGeometry *G, const char *PortFileName)
+std::unique_ptr<RWGPortList> ParsePortFile(RWGGeometry *G, const char *PortFileName)
 {
   /***************************************************************/
   /* try to open the file ****************************************/
@@ -348,8 +348,8 @@ RWGPortList *ParsePortFile(RWGGeometry *G, const char *PortFileName)
   FILE *f=fopenPath(getenv("SCUFF_DATA_PATH"),PortFileName,"r");
   if (f==nullptr)
    ErrExit("could not open file %s",PortFileName);
-  
-  RWGPortList *PortList = new RWGPortList;
+
+  auto PortList = std::make_unique<RWGPortList>();
 
   /***************************************************************/
   /* read through the file and parse lines one-at-a-time *********/
@@ -380,8 +380,8 @@ RWGPortList *ParsePortFile(RWGGeometry *G, const char *PortFileName)
       }
      /*--------------------------------------------------------------*/  
      else if ( !StrCaseCmp(Tokens[0],"ENDPORT") )
-      { 
-        PortList->Ports.push_back(CurrentPort);
+      {
+        PortList->Ports.push_back(std::unique_ptr<RWGPort>(CurrentPort));
         CurrentPort=nullptr;
         CurrentPortIndex++;
       }
@@ -399,15 +399,15 @@ RWGPortList *ParsePortFile(RWGGeometry *G, const char *PortFileName)
 
         int Pol = (toupper(Tokens[0][0])=='P') ? _PLUS : _MINUS;
         if (NumVertices==1)
-         { 
-           // point-like port 
+         {
+           // point-like port
            RWGPortEdgeList NewPEs=AddPointPort(G, &(VertexCoordinates[0]));
            for(unsigned npe=0; npe<NewPEs.size(); npe++)
-            { RWGPortEdge *PE   = NewPEs[npe];
+            { RWGPortEdge *PE   = NewPEs[npe].get();
               PE->nPort = CurrentPortIndex;
               PE->Pol   = Pol;
               CurrentPort->PortEdges[Pol].push_back(PE);
-              PortList->PortEdges.push_back(PE);
+              PortList->PortEdges.push_back(std::move(NewPEs[npe]));
             }
          }
         else
@@ -415,9 +415,9 @@ RWGPortList *ParsePortFile(RWGGeometry *G, const char *PortFileName)
            for(int ns=0; ns<G->NumSurfaces; ns++)
             { iVec neList = FindEdgesInPolygon(G->Surfaces[ns], VertexCoordinates);
               for(unsigned nne=0; nne<neList.size(); nne++)
-               { RWGPortEdge *PE = new RWGPortEdge(ns, -1-neList[nne], CurrentPortIndex, Pol, -1.0);
-                 CurrentPort->PortEdges[Pol].push_back(PE);
-                 PortList->PortEdges.push_back(PE);
+               { auto PE = std::make_unique<RWGPortEdge>(ns, -1-neList[nne], CurrentPortIndex, Pol, -1.0);
+                 CurrentPort->PortEdges[Pol].push_back(PE.get());
+                 PortList->PortEdges.push_back(std::move(PE));
                }
             }
          }
@@ -437,7 +437,7 @@ RWGPortList *ParsePortFile(RWGGeometry *G, const char *PortFileName)
   RMin[0]=RMin[1]=RMin[2] = +1.23e+45;
   RMax[0]=RMax[1]=RMax[2] = -1.23e+45;
   for(unsigned npe=0; npe<PortList->PortEdges.size(); npe++)
-   { RWGPortEdge *PE = PortList->PortEdges[npe];
+   { RWGPortEdge *PE = PortList->PortEdges[npe].get();
      RWGSurface *S   = G->Surfaces[PE->ns];
      RWGEdge *E      = S->GetEdgeByIndex(PE->ne);
      PortList->Ports[PE->nPort]->Perimeter[PE->Pol] += E->Length;
@@ -451,7 +451,7 @@ RWGPortList *ParsePortFile(RWGGeometry *G, const char *PortFileName)
   /***************************************************************/
   for(unsigned np=0; np<PortList->Ports.size(); np++)
    for(int Pol=_PLUS; Pol<=_MINUS; Pol++)
-    { RWGPort *Port = PortList->Ports[np];
+    { RWGPort *Port = PortList->Ports[np].get();
       int NPE = Port->PortEdges[Pol].size();
       double Perimeter=Port->Perimeter[Pol];
       Log("Port %2i (%s): perimeter %e, %i edges%s",np,PolNames[Pol],Perimeter,NPE,NPE==0 ? "" : "=[");
@@ -534,7 +534,7 @@ void scuffSolver::AssemblePortBFInteractionMatrix(cdouble Omega)
      int nPortEdge       = nPair/NBFPE;
      int nBFPE           = nPair%NBFPE;
 
-     RWGPortEdge *PE     = PortList->PortEdges[nPortEdge];
+     RWGPortEdge *PE     = PortList->PortEdges[nPortEdge].get();
      int nPort           = PE->nPort;
      int nsLeft          = PE->ns;
      int neLeft          = PE->ne;
@@ -546,7 +546,7 @@ void scuffSolver::AssemblePortBFInteractionMatrix(cdouble Omega)
          ErrExit("%s:%i: internal error (BF %i)",__FILE__,__LINE__,nBFPE);
       }
      else
-      { RWGPortEdge *PEP  = PortList->PortEdges[nBFPE - NBF];
+      { RWGPortEdge *PEP  = PortList->PortEdges[nBFPE - NBF].get();
         nPortPrime        = PEP->nPort;
         nsRight           = PEP->ns;
         neRight           = PEP->ne;
@@ -623,7 +623,7 @@ void scuffSolver::EvalSourceDistribution(const double X[3], cdouble iwSigmaK[4])
 
   // add port contribution, if any, by looking at the three edges of the
   // panel containing X and checking if any of them belong to a port
-  if (CachedPortCurrents==nullptr) return;
+  if (CachedPortCurrents.empty()) return;
   RWGSurface *S    = G->Surfaces[ns];
   RWGPanel *P      = S->Panels[np];
   int NumPortEdges = PortList->PortEdges.size();
@@ -635,7 +635,7 @@ void scuffSolver::EvalSourceDistribution(const double X[3], cdouble iwSigmaK[4])
      int npe;
      RWGPortEdge *PE=nullptr;
      for(npe=0; npe<NumPortEdges; npe++)
-      { PE = PortList->PortEdges[npe];
+      { PE = PortList->PortEdges[npe].get();
         if ( (PE->ns == ns) && (PE->ne == ne ) )
          break;
       }
@@ -695,10 +695,10 @@ void scuffSolver::AddPortContributionsToPSD(cdouble Omega, HMatrix *PSDMatrix)
   /***************************************************************/
   /* add port contributions **************************************/
   /***************************************************************/
-  if (CachedPortCurrents)
+  if (!CachedPortCurrents.empty())
    for(unsigned nPE=0; nPE<PortList->PortEdges.size(); nPE++)
-    { 
-      RWGPortEdge *PE = PortList->PortEdges[nPE];
+    {
+      RWGPortEdge *PE = PortList->PortEdges[nPE].get();
       cdouble Weight  = CachedPortCurrents[PE->nPort] / (PortList->Ports[PE->nPort]->Perimeter[PE->Pol]);
       if (Weight==0.0) continue;
       RWGSurface *S   = G->Surfaces[PE->ns];

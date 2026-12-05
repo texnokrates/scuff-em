@@ -93,7 +93,7 @@ zVec scuffSolver::GetFields(dVec X, const char *WhichFields)
   for(int nx=0; nx<NX; nx++)
    XMatrix.SetEntriesD(nx, ":", &(X[3*nx]));
 
-  auto FMatrix=G->GetFields(RetainIncident  ? CachedIF : nullptr,
+  auto FMatrix=G->GetFields(RetainIncident  ? CachedIF.get() : nullptr,
                             RetainScattered ? KN.get() : nullptr, OmegaSIE, &XMatrix);
 
   for(int nfc=0; nfc<6*NX; nfc++)
@@ -135,7 +135,7 @@ dVec scuffSolver::GetPFT(char *SurfaceLabel, char *Method)
 
   PFTOptions Options;
   if (!ParsePFTString(&Options, Method)) return PFT;
-  Options.IF = CachedIF;
+  Options.IF = CachedIF.get();
 
   printf("Computing PFT for surface %s(%i) via ",SurfaceLabel,ns);
   if (Options.PFTMethod==SCUFF_PFT_EMT)
@@ -152,7 +152,7 @@ std::unique_ptr<HMatrix> scuffSolver::GetPFTMatrix(char *Method)
   if (!ReadyToPostprocess()) return nullptr;
   PFTOptions Options;
   if (!ParsePFTString(&Options, Method)) return nullptr;
-  Options.IF = CachedIF;
+  Options.IF = CachedIF.get();
   return G->GetPFTMatrix(KN.get(), OmegaSIE, &Options);
 }
   
@@ -407,27 +407,26 @@ void scuffSolver::AddMinusIdVTermsToZMatrix(HMatrix *KMatrix, HMatrix *ZMatrix)
   auto XMatrix      = std::make_unique<HMatrix>(3, NumPortEdges, LHM_REAL);
   for(int npe=0; npe<NumPortEdges; npe++)
    {
-     RWGPortEdge *PE = PortList->PortEdges[npe];
+     RWGPortEdge *PE = PortList->PortEdges[npe].get();
      RWGSurface *S   = G->Surfaces[PE->ns];
      RWGEdge *E      = S->GetEdgeByIndex(PE->ne);
      XMatrix->SetEntriesD(":",npe,E->Centroid);
    }
   auto PFMatrix     = std::make_unique<HMatrix>(NPFC, NumPortEdges, LHM_COMPLEX);
-  
+
   for(int SourcePort=0; SourcePort<NumPorts; SourcePort++)
-   { 
+   {
      // get fields at centroids of all port edges due to unit-strength current into SourcePort
      HVector KNSource(NBF, LHM_COMPLEX, KMatrix->GetColumnPointer(SourcePort));
      if (!KN) KN=G->AllocateRHSVector();
      KN->Copy(&KNSource);
-     if (CachedPortCurrents==nullptr) CachedPortCurrents=new cdouble[NumPorts]; // NOLINT(cppcoreguidelines-owning-memory) -- lazy cache, freed in destructor
-     memset(CachedPortCurrents, 0, NumPorts*sizeof(cdouble));
+     CachedPortCurrents.assign(NumPorts, 0.0);
      CachedPortCurrents[SourcePort]=1.0;
      GetRFFields(XMatrix.get(), PFMatrix.get());
-     
+
      // sum contributions to mean voltage gaps across all destination ports
      for(int npe=0; npe<NumPortEdges; npe++)
-      { RWGPortEdge *DestPE = PortList->PortEdges[npe];
+      { RWGPortEdge *DestPE = PortList->PortEdges[npe].get();
         int DestPort        = DestPE->nPort;
         int DestPol         = DestPE->Pol;
         double DestSign     = (DestPol==_PLUS ? 1.0 : -1.0);
