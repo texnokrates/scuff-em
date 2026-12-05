@@ -28,6 +28,7 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
+#include <string>
 #include <math.h>
 #include <sys/types.h>
 #include <sys/stat.h>
@@ -71,7 +72,6 @@ using FIPPICF_Record = struct FIPPICF_Record
 /*--------------------------------------------------------------*/
 FIPPICache::FIPPICache()
 {
-  PreloadFileName=nullptr;
   RecordsPreloaded=0;
   PreloadedRecords=nullptr;
   NumPreloadedRecords=0;
@@ -82,9 +82,6 @@ FIPPICache::FIPPICache()
 /*--------------------------------------------------------------*/
 FIPPICache::~FIPPICache()
 {
-  if (PreloadFileName)
-   free(PreloadFileName);
-
   /* entries created on the fly own their QIFIPPIData and are freed
      individually; preloaded entries are interior pointers into
      PreloadedRecords, which is freed in one piece. */
@@ -202,10 +199,10 @@ void FIPPICache::Store(const char *FileName)
   /*- the cache since the operation would result in a cache dump -*/
   /*- file identical to the one that already exists.             -*/
   /*--------------------------------------------------------------*/
-  if (     PreloadFileName 
-       && !strcmp(PreloadFileName, FileName) 
+  if (     !PreloadFileName.empty()
+       && PreloadFileName==FileName
        && RecordsPreloaded==(Table.size())
-     )  
+     )
    { Log("FIPPI cache unchanged since reading from %s (skipping cache dump)",FileName);
      return;
    };
@@ -290,7 +287,7 @@ void FIPPICache::PreLoad(const char *FileName)
    ErrMsg="invalid cache file";
   if ( ErrMsg==nullptr && 1!=fread(FileSignature, FIPPICF_SIGSIZE, 1, f) )
    ErrMsg="invalid cache file";
-  if ( ErrMsg==nullptr && strcmp(FileSignature, FIPPICF_Signature) != 0 )
+  if ( ErrMsg==nullptr && memcmp(FileSignature, FIPPICF_Signature, FIPPICF_SIGSIZE)!=0 )
    ErrMsg="invalid cache file";
 
   // the file size, minus the portion taken up by the signature, 
@@ -359,9 +356,7 @@ void FIPPICache::PreLoad(const char *FileName)
   // records preloaded, are stored within the class body to allow us 
   // to skip dumping the cache back to disk in cases where that would
   // amount to just rewriting the same cache file
-  if (PreloadFileName)
-   free(PreloadFileName);
-  PreloadFileName=strdupEC(FileName);
+  PreloadFileName=FileName;
   RecordsPreloaded=NumRecords;
 }
 

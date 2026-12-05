@@ -30,6 +30,7 @@
 
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "libscuff.h"
@@ -39,6 +40,20 @@ namespace scuff {
 #define II cdouble(0,1)
 
 #define MAXSTR 1000
+
+/***************************************************************/
+/* return FileName with Ext appended unless it already ends in
+   Ext (equivalent to the historical strrchr/strcmp idiom for the
+   single-dot extensions used here; long names are no longer
+   truncated, unlike the fixed MAXSTR buffers this replaces).   */
+/***************************************************************/
+static std::string WithExtension(const char *FileName, std::string_view Ext)
+{
+  std::string Name(FileName ? FileName : "");
+  if ( !Name.ends_with(Ext) )
+   Name += Ext;
+  return Name;
+}
 /************************************************************/
 /* subroutines for emitting GMSH postprocessing code        */
 /************************************************************/
@@ -110,9 +125,9 @@ void RWGGeometry::WritePPMesh(const char *FileName, const char *Tag, bool PlotNo
 /*                                                             */
 /***************************************************************/
 void RWGGeometry::WriteGPMesh(const char *format, ...)
-{ 
+{
   va_list ap;
-  char FileName[MAXSTR], *p;
+  char FileNameBuffer[MAXSTR];
   FILE *f;
   RWGSurface *S;
   RWGPanel *P;
@@ -120,16 +135,14 @@ void RWGGeometry::WriteGPMesh(const char *format, ...)
   int i, ns, np;
 
   va_start(ap,format);
-  vsnprintfEC(FileName,997,format,ap);
+  vsnprintfEC(FileNameBuffer,997,format,ap);
   va_end(ap);
 
-  p=strrchr(FileName,'.');
-  if ( !p || strcmp(p,".gp") )
-   strcat(FileName,".gp");
+  std::string FileName = WithExtension(FileNameBuffer, ".gp");
 
-  f=fopen(FileName,"w");
-  if (!f) 
-   { fprintf(stderr,"warning: could not open file %s \n",FileName);
+  f=fopen(FileName.c_str(),"w"); // NOLINT(cppcoreguidelines-owning-memory) -- closed on all paths below
+  if (!f)
+   { fprintf(stderr,"warning: could not open file %s \n",FileName.c_str());
      return;
    };
   
@@ -259,18 +272,14 @@ void RWGGeometry::WriteGPMeshPlus(const char *format, ...)
 /* panel.                                                      */
 /***************************************************************/
 void RWGSurface::WritePPMesh(const char *FileName, const char *Tag, bool PlotNormals)
-{ 
+{
   /***************************************************************/
   /* attempt to open .pp file ************************************/
   /***************************************************************/
-  char buffer[MAXSTR];
-  strncpy(buffer,FileName,MAXSTR-4);
-  char *p=strrchr(buffer,'.');
-  if ( !p || strcmp(p,".pp") )
-   strcat(buffer,".pp");
+  std::string PPFileName = WithExtension(FileName, ".pp");
 
-  FILE *f=fopen(buffer,"a");
-  if (!f) 
+  FILE *f=fopen(PPFileName.c_str(),"a"); // NOLINT(cppcoreguidelines-owning-memory) -- closed on all paths below
+  if (!f)
    { fprintf(stderr,"warning: could not open file %s \n",FileName);
      return;
    };
@@ -317,25 +326,21 @@ void RWGSurface::WritePPMesh(const char *FileName, const char *Tag, bool PlotNor
 #define LS_VERTEXINDICES       8
 #define LS_BFDIRECTIONS        16
 void RWGSurface::WritePPMeshLabels(const char *FileName,
-                                   const char *Tag, 
+                                   const char *Tag,
                                    int WhichLabels)
-{ 
+{
   FILE *f;
   RWGPanel *P;
   RWGEdge *E;
-  char buffer[MAXSTR], *p;
   int np, ne, nv;
 
   /***************************************************************/
   /***************************************************************/
   /***************************************************************/
-  strncpy(buffer,FileName,996);
-  p=strrchr(buffer,'.');
-  if ( !p || strcmp(p,".pp") )
-   strcat(buffer,".pp");
+  std::string PPFileName = WithExtension(FileName, ".pp");
 
-  f=fopen(buffer,"a");
-  if (!f) 
+  f=fopen(PPFileName.c_str(),"a"); // NOLINT(cppcoreguidelines-owning-memory) -- closed on all paths below
+  if (!f)
    { fprintf(stderr,"warning: could not open file %s \n",FileName);
      return;
    };
@@ -619,16 +624,12 @@ double RWGSurface::PlotScalarDensity(int PlotType, void *Values,
                                      int AveragingMethod,
                                      const char *UserFileName,
                                      const char *ViewNameFormat, ...)
-{ 
-  char FileName[MAXSTR];
-  strncpy(FileName,UserFileName,MAXSTR-4);
-  char *p=strrchr(FileName,'.');
-  if ( !p || strcmp(p,".pp") )
-   strcat(FileName,".pp");
+{
+  std::string FileName = WithExtension(UserFileName, ".pp");
 
-  FILE *f=fopen(FileName,"a");
-  if (!f) 
-   { fprintf(stderr,"warning: could not open file %s \n",FileName);
+  FILE *f=fopen(FileName.c_str(),"a"); // NOLINT(cppcoreguidelines-owning-memory) -- closed on all paths below
+  if (!f)
+   { fprintf(stderr,"warning: could not open file %s \n",FileName.c_str());
      return 0.0;
    }
   

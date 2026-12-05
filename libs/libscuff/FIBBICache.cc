@@ -36,6 +36,7 @@
 #include <mutex>
 #include <unordered_map>
 #include <shared_mutex>
+#include <string>
 
 #include <libhrutil.h>
 #include "libscuff.h"
@@ -134,7 +135,7 @@ public:
 
    std::shared_mutex Lock;
 
-   char *LastFileName;
+   std::string LastFileName;
    unsigned int NumRecordsInFile;
 
 };
@@ -149,7 +150,6 @@ FIBBICache::FIBBICache(char *MeshFileName)
   /*--------------------------------------------------------------*/
   /*- attempt to preload cache                                   -*/
   /*--------------------------------------------------------------*/
-  LastFileName=nullptr;
   NumRecordsInFile=0;
   if (MeshFileName)
    { 
@@ -178,7 +178,6 @@ FIBBICache::FIBBICache(char *MeshFileName)
 /*--------------------------------------------------------------*/
 FIBBICache::~FIBBICache()
 {
-  if (LastFileName) free(LastFileName);
 }
 
 /***************************************************************/
@@ -336,15 +335,13 @@ void FIBBICache::Store(const char *MeshFileName)
   /*--------------------------------------------------------------*/
   unsigned int NumRecords = Table.size();
   if (    NumRecords==NumRecordsInFile
-       && LastFileName 
-       && !strcmp(FileName, LastFileName)
+       && !LastFileName.empty()
+       && LastFileName==FileName
      )
    { Log("FC::S FIBBI cache unchanged since last disk operation (skipping cache dump)");
      return;
    };
-Log("I checked and: (%i,%i), (%s,%s)",NumRecords,NumRecordsInFile,FileName,(LastFileName ? "" : LastFileName));
-  if (LastFileName) free(LastFileName);
-  LastFileName=strdup(FileName);
+  LastFileName=FileName;
 
   /*--------------------------------------------------------------*/
   /*- i assume that Preload() and Store() won't be called from    */
@@ -430,7 +427,7 @@ int FIBBICache::PreLoad(const char *FileName)
    };
 
   // check that the file signature is one that we recognize
-  if ( strcmp(FileSignature, FIBBICF_GSignature)  )
+  if ( memcmp(FileSignature, FIBBICF_GSignature, FIBBICF_SIGSIZE)!=0 )
    { ErrMsg="invalid cache file";
      goto fail;
    };
@@ -472,8 +469,7 @@ int FIBBICache::PreLoad(const char *FileName)
   /* allow us to skip dumping the cache back to disk in cases     */
   /* where that would amount to just rewriting the same cache     */
   /*--------------------------------------------------------------*/
-  if (LastFileName) free(LastFileName);
-  LastFileName=strdupEC(FileName);
+  LastFileName=FileName;
   NumRecordsInFile=RecordsRead;
 
   Log("FC::P ...successfully preloaded %i FIBBI records.",RecordsRead);

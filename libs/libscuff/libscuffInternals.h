@@ -33,6 +33,7 @@
 
 #include <mutex>
 #include <shared_mutex>
+#include <string>
 #include <unordered_map>
 
 namespace scuff {
@@ -382,7 +383,7 @@ class FIPPICache
 
     std::shared_mutex FCLock;
 
-    char *PreloadFileName;
+    std::string PreloadFileName;
     unsigned int RecordsPreloaded;
 
     // buffer backing the values of cache entries created by PreLoad():

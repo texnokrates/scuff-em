@@ -33,6 +33,7 @@
 
 #include <filesystem>
 #include <string>
+#include <string_view>
 
 #include <libhrutil.h>
 
@@ -253,7 +254,7 @@ char *ParseMeshFile(char *MeshFileName, int MeshTag, char **MeshFileDir,
   /*-  4. other extensions       --> ParseMeshWithLibGmsh       */
   /*------------------------------------------------------------*/
   const char *UseLibGmshEnv = getenv("SCUFF_USE_LIBGMSH");
-  if (UseLibGmshEnv != nullptr && strcmp(UseLibGmshEnv, "1") == 0)
+  if (UseLibGmshEnv != nullptr && std::string_view(UseLibGmshEnv) == "1")
    { fclose(Closer.Fp); // NOLINT(cppcoreguidelines-owning-memory) -- release handle before libgmsh opens path
      Closer.Fp = nullptr;
      return ParseMeshWithLibGmsh(FullPath.c_str(), MeshTag, VertexCoordinates, PanelVertexIndices);

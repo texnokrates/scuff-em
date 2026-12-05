@@ -31,6 +31,8 @@
 #include <ctype.h>
 #include <fenv.h>
 
+#include <string_view>
+
 #include <libhrutil.h>
 #include <BZIntegration.h> // needed for GetRLBasis
 
@@ -41,6 +43,20 @@ namespace scuff {
 #define MAXSTR 1000
 #define MAXTOK 50
 #define MAXMMJ 10
+
+/***************************************************************/
+/* map a case-insensitive log-level keyword (accepted via the
+   SCUFF_LOGLEVEL environment variable and SetLogLevel()) to the
+   corresponding SCUFF_* constant; -1 if unrecognized.          */
+/***************************************************************/
+static int LogLevelKeywordToConstant(const char *Keyword)
+{
+  if ( !strcasecmp(Keyword, "NONE") )     return SCUFF_NOLOGGING;
+  if ( !strcasecmp(Keyword, "TERSE") )    return SCUFF_TERSELOGGING;
+  if ( !strcasecmp(Keyword, "VERBOSE") )  return SCUFF_VERBOSELOGGING;
+  if ( !strcasecmp(Keyword, "VERBOSE2") ) return SCUFF_VERBOSE2;
+  return -1;
+}
 
 /***************************************************************/
 /* initialization of static class variables                    */
@@ -216,8 +232,8 @@ bool ProcessSpecialSCUFFGeoFileName(const char *GeoFileName)
 {
   // check for a special geometry file name, which
   //  begins with MESH__
-  int N=strlen(GeoFileName);
-  if ( N<7 || strncmp(GeoFileName,"MESH__",6) )
+  std::string_view GeoFileView(GeoFileName);
+  if ( GeoFileView.size()<7 || !GeoFileView.starts_with("MESH__") )
    return false;
 
   char GFNCopy[MAXSTR];
@@ -393,10 +409,9 @@ RWGGeometry::RWGGeometry(const char *pGeoFileName, int pLogLevel)
   /***************************************************************/
   char *s;
   if ( (s=getenv("SCUFF_LOGLEVEL")) )
-   {      if ( !strcasecmp(s, "NONE"     ) ) LogLevel=SCUFF_NOLOGGING;
-     else if ( !strcasecmp(s, "TERSE"    ) ) LogLevel=SCUFF_TERSELOGGING;
-     else if ( !strcasecmp(s, "VERBOSE"  ) ) LogLevel=SCUFF_VERBOSELOGGING;
-     else if ( !strcasecmp(s, "VERBOSE2" ) ) LogLevel=SCUFF_VERBOSE2;
+   { int Level=LogLevelKeywordToConstant(s);
+     if (Level!=-1)
+      LogLevel=Level;
    }
 
   RWGGeometry::DisableCache=CheckEnv("SCUFF_DISABLE_CACHE");
@@ -421,7 +436,7 @@ RWGGeometry::RWGGeometry(const char *pGeoFileName, int pLogLevel)
   FILE *f=fopenPath(getenv("SCUFF_GEO_PATH"),GeoFileName,"r",&Dir);
   if (!f)
    ErrExit("could not open %s",GeoFileName);
-  if (strcmp(Dir,"."))
+  if ( std::string_view(Dir) != "." )
    Log("Found file %s in directory %s",GeoFileName,Dir);
   char *GeoFileDir=strdup(Dir);
   AppendEnv("SCUFF_MESH_PATH",":","%s/../mshFiles",GeoFileDir);
@@ -1082,22 +1097,16 @@ void RWGGeometry::SetLogLevel(const char *Level)
 {
   if (Level==nullptr) return;
 
-  if ( !strcasecmp(Level, "NONE") ) 
-   LogLevel=SCUFF_NOLOGGING;
-  else if ( !strcasecmp(Level, "TERSE") ) 
-   { LogLevel=SCUFF_TERSELOGGING;
-     Log("Setting log level to terse.");
+  int NewLogLevel=LogLevelKeywordToConstant(Level);
+  if (NewLogLevel==-1)
+   { Warn("unknown log level %s",Level);
+     return;
    }
-  else if ( !strcasecmp(Level, "VERBOSE") ) 
-   { LogLevel=SCUFF_VERBOSELOGGING;
-     Log("Setting log level to verbose.");
-   }
-  else if ( !strcasecmp(Level, "VERBOSE2") ) 
-   { LogLevel=SCUFF_VERBOSE2;
-     Log("Setting log level to verbose2.");
-   }
-  else
-   Warn("unknown log level %s",Level);
+
+  LogLevel=NewLogLevel;
+  if (NewLogLevel==SCUFF_TERSELOGGING)   Log("Setting log level to terse.");
+  if (NewLogLevel==SCUFF_VERBOSELOGGING) Log("Setting log level to verbose.");
+  if (NewLogLevel==SCUFF_VERBOSE2)       Log("Setting log level to verbose2.");
 }
 
 /***************************************************************/

@@ -32,6 +32,7 @@
 #include <unistd.h>
 #include <set>
 #include <map>
+#include <string_view>
 
 #ifdef HAVE_CONFIG_H
   #include "config.h"
@@ -341,7 +342,9 @@ using EquivalentEdgePairSubTable = struct EquivalentEdgePairSubTable
 
 void ExportEEPSubTable(EquivalentEdgePairSubTable *Table, const char *FileName)
 {
-  FILE *f = (!strcmp(FileName,"stdout") ? stdout : fopen(FileName,"w"));
+  FILE *f = stdout;
+  if ( std::string_view(FileName) != "stdout" )
+   f = fopen(FileName,"w"); // NOLINT(cppcoreguidelines-owning-memory) -- closed below on all paths
   if (!f) 
    { Warn("could not open file %s (skipping edge-pair table export)",FileName); 
      return;
@@ -641,7 +644,7 @@ char *GetStandardEEPTFilePath(RWGSurface *Sa, RWGSurface *Sb)
 
   char *Dir = Sa->MeshFileDir;
   if (Dir==nullptr) Dir=PWD;
-  if ( !strcmp(Sa->MeshFileName, Sb->MeshFileName) )
+  if ( std::string_view(Sa->MeshFileName) == Sb->MeshFileName )
    snprintf(Path,1000,"%s/%s.EEPTable",Dir,GetFileBase(Sa->MeshFileName));
   else
    snprintf(Path,100,"%s/%s_%s.EEPTable",Dir,GetFileBase(Sa->MeshFileName),GetFileBase(Sb->MeshFileName));
@@ -715,7 +718,7 @@ bool EquivalentEdgePairTable::Import(const char *FileName)
    { char LineShouldBe[1000];
      RWGSurface *S = (ns==0) ? Sa : Sb;
      snprintf(LineShouldBe,1000,"%s %i\n",S->MeshFileName,S->NumEdges);
-     if ( !fgets(Line,1000,f) || strcmp(Line, LineShouldBe) )
+     if ( !fgets(Line,1000,f) || std::string_view(Line) != LineShouldBe )
       { Log("failed: line %i is %s, should be %s",ns+1,Line,LineShouldBe);
         fclose(f); 
         return false;
