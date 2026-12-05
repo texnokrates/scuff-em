@@ -28,7 +28,9 @@
 #include <string.h>
 #include <stdarg.h>
 
+#include <memory>
 #include <string>
+#include <vector>
 
 #include "libscuff.h"
 
@@ -637,16 +639,13 @@ double RWGSurface::PlotScalarDensity(int PlotType, void *Values,
   /* edges (if ByEdge==true) or of all panels (if ByPanel==false)*/
   /* that share that vertex.                                     */
   /***************************************************************/
-  double *ValuePerVertex = 0, *AreaPerVertex = 0;
-     int *NumPerVertex   = 0;
+  std::vector<double> ValuePerVertex, AreaPerVertex;
+  std::vector<int> NumPerVertex;
 
   if (AveragingMethod!=0)
-   { ValuePerVertex = new double [NumVertices];
-     AreaPerVertex  = new double [NumVertices];
-     NumPerVertex   = new int    [NumVertices];
-     memset(ValuePerVertex, 0, NumVertices*sizeof(double));
-     memset(AreaPerVertex,  0, NumVertices*sizeof(double));
-     memset(NumPerVertex,   0, NumVertices*sizeof(int));
+   { ValuePerVertex.assign(NumVertices, 0.0);
+     AreaPerVertex.assign(NumVertices, 0.0);
+     NumPerVertex.assign(NumVertices, 0);
    }
   if (AveragingMethod==1)
    for(int np=0; np<NumPanels; np++)
@@ -692,9 +691,6 @@ double RWGSurface::PlotScalarDensity(int PlotType, void *Values,
   fprintf(f,"};\n");
   fclose(f);
 
-  if (ValuePerVertex) delete[] ValuePerVertex;
-  if (AreaPerVertex) delete[] AreaPerVertex;
-  if (NumPerVertex)   delete[] NumPerVertex;
   return Integral;
 }
 
@@ -864,13 +860,12 @@ void RWGGeometry::PlotSurfaceCurrents(HMatrix *PSDMatrix,
       RWGSurface *S = Surfaces[ns];
       if (S->IsPEC)  continue;
       int Offset    = PanelIndexOffset[ns];
-      double *Values = new double[S->NumPanels];
+      std::vector<double> Values(S->NumPanels);
       for(int np=0; np<S->NumPanels; np++)
        Values[np] = real( (ReIm ? -1.0*II : 1.0)*PSDMatrix->GetEntry(Offset+np,12) );
       char ViewName[100];
       snprintf(ViewName,100,"%s(Poynting Flux) (%s)",ReIm ? "im" : "re", S->Label);
-      S->PlotScalarDensity(Values,1,FileName,ViewName);
-      delete[] Values;
+      S->PlotScalarDensity(Values.data(),1,FileName,ViewName);
     }
 }
 
@@ -1043,7 +1038,7 @@ std::unique_ptr<HMatrix> MakeMeshPlot(MeshDataFunc MDFunc, void *UserData,
    PPFileBase = GetFileBase(MeshFile);
   std::string FullFileBase = PPFileBase;
 
-  std::unique_ptr<RWGSurface> S(new RWGSurface(MeshFile));
+  std::unique_ptr<RWGSurface> S = std::make_unique<RWGSurface>(MeshFile);
   if (S->ErrMsg)
    { Warn("MakeMeshPlot: %s (aborting)",S->ErrMsg);
      return nullptr;

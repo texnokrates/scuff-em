@@ -664,7 +664,7 @@ void AssembleMOIMatrixBlock(RWGGeometry *G, int nsa, int nsb,
   EquivalentEdgePairTable *EEPTable=nullptr;
   if ( G->EEPTables.size()>0 && !CheckEnv("SCUFF_IGNORE_EEPS") )
    { if (G->EEPTables[nsa][nsb]==nullptr)
-      G->EEPTables[nsa][nsb]=std::unique_ptr<EquivalentEdgePairTable>(new EquivalentEdgePairTable(G,nsa,nsb));
+      G->EEPTables[nsa][nsb]=std::make_unique<EquivalentEdgePairTable>(G,nsa,nsb);
      EEPTable=G->EEPTables[nsa][nsb].get();
    }
 

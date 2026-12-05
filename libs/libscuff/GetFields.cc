@@ -29,6 +29,8 @@
 #include <math.h>
 #include <ctype.h>
 
+#include <vector>
+
 #include <libhrutil.h>
 #include <libTriInt.h>
 #include <libMDInterp.h>
@@ -198,8 +200,8 @@ void RWGGeometry::GetRFMatrix(cdouble Omega, double *kBloch0,
   /***************************************************************/
   /***************************************************************/
   /***************************************************************/
-  cdouble *ZRels   = new cdouble[NumRegions];
-  cdouble *ks      = new cdouble[NumRegions];
+  std::vector<cdouble> ZRels(NumRegions);
+  std::vector<cdouble> ks(NumRegions);
   for(int nr=0; nr<NumRegions; nr++)
    { cdouble EpsRel, MuRel;
      RegionMPs[nr]->GetEpsMu(Omega, &EpsRel, &MuRel);
@@ -213,14 +215,11 @@ void RWGGeometry::GetRFMatrix(cdouble Omega, double *kBloch0,
   /* the periodic Green's function in each extended region of    */
   /* the geometry.                                               */
   /***************************************************************/
-  GBarAccelerator **RegionGBAs=0;
+  std::vector<GBarAccelerator *> RegionGBAs(NumRegions, nullptr);
   if (LBasis)
-   { RegionGBAs=
-      (GBarAccelerator **)mallocEC(NumRegions*sizeof(RegionGBAs[0]));
-     for(int nr=0; nr<NumRegions; nr++)
-      if ( ! ( RegionMPs[nr]->IsPEC() ) )
-       RegionGBAs[nr]=CreateRegionGBA(nr, Omega, kBloch, XMatrix);
-   };
+   for(int nr=0; nr<NumRegions; nr++)
+    if ( ! ( RegionMPs[nr]->IsPEC() ) )
+     RegionGBAs[nr]=CreateRegionGBA(nr, Omega, kBloch, XMatrix);
 
   /***************************************************************/
   /***************************************************************/
@@ -284,7 +283,7 @@ void RWGGeometry::GetRFMatrix(cdouble Omega, double *kBloch0,
      RFIData MyData, *Data=&MyData;
      Data->X0  = X;
      Data->k   = ks[RegionIndex];
-     Data->GBA = RegionGBAs ? RegionGBAs[RegionIndex] : 0;
+     Data->GBA = RegionGBAs[RegionIndex];
      Data->RLBasis = RLBasis;
      Data->RLVolume= RLVolume;
      Data->NewMethod = UseNewMethod;
@@ -308,7 +307,7 @@ void RWGGeometry::GetRFMatrix(cdouble Omega, double *kBloch0,
         GC[4] /= (-II*k);
         GC[5] /= (-II*k);
 
-        if (RegionGBAs)
+        if (!RegionGBAs.empty())
          { cdouble GC1[6], GC2[6];
            int Order=4;
            GetBFCubature2(this, ns, ne, RFIntegrand, (void *)Data,
@@ -355,15 +354,9 @@ void RWGGeometry::GetRFMatrix(cdouble Omega, double *kBloch0,
   /*--------------------------------------------------------------*/
   /*--------------------------------------------------------------*/
   /*--------------------------------------------------------------*/
-  if (RegionGBAs)
-   { for(int nr=0; nr<NumRegions; nr++)
-      if (RegionGBAs[nr])
-       DestroyGBarAccelerator(RegionGBAs[nr]);
-     free(RegionGBAs);
-   };
-
-  delete[] ZRels;
-  delete[] ks;
+  for(int nr=0; nr<NumRegions; nr++)
+   if (RegionGBAs[nr])
+    DestroyGBarAccelerator(RegionGBAs[nr]);
 }
 
 /***************************************************************/

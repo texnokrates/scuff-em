@@ -30,6 +30,8 @@
 #include <string.h>
 #include <math.h>
 
+#include <vector>
+
 #include <libhrutil.h>
 #include <libTriInt.h>
 
@@ -232,28 +234,26 @@ void GetPanelCubature(RWGGeometry *G, int ns, int np,
      int NumPts, Order = (MaxEvals==6) ? 4 : (MaxEvals==21) ? 9 : 20;
      double uv[2], *TCR=GetTCR(Order,&NumPts);
      memset(Result, 0, IDim*sizeof(double));
-     double *DeltaResult=new double[IDim];
+     std::vector<double> DeltaResult(IDim);
      for(int ncp=0; ncp<NumPts; ncp++)
       { double u1 = TCR[3*ncp+0];
         double v1 = TCR[3*ncp+1];
         double w  = TCR[3*ncp+2];
         uv[0] = u1+v1; uv[1] = v1;
-        GPCIntegrand(2, uv, (void *)Data, IDim, DeltaResult);
+        GPCIntegrand(2, uv, static_cast<void *>(Data), IDim, DeltaResult.data());
         for(int n=0; n<IDim; n++)
          Result[n] += w*DeltaResult[n];
       };
-     delete[] DeltaResult;
    }
   else
-   { 
+   {
      Data->UseSquareMapping=true;
-     double *Error  = new double[IDim];
+     std::vector<double> Error(IDim);
      double Lower[2]={0.0, 0.0};
      double Upper[2]={1.0, 1.0};
-     adapt_integrate(IDim, GPCIntegrand, (void *)Data, 2, 
-                     Lower, Upper, MaxEvals, AbsTol, RelTol, 
-                     Result, Error);
-     delete[] Error;
+     adapt_integrate(IDim, GPCIntegrand, static_cast<void *>(Data), 2,
+                     Lower, Upper, MaxEvals, AbsTol, RelTol,
+                     Result, Error.data());
    };
 }
 
@@ -274,12 +274,11 @@ void GetBFCubature(RWGGeometry *G, int ns, int ne,
                    E->PIndex, +1.0, Result);
 
   if (E->iMPanel!=-1)
-   { double *ResultM = new double[IDim];
-     GetPanelCubature(G, ns, E->iMPanel, Integrand, UserData, 
+   { std::vector<double> ResultM(IDim);
+     GetPanelCubature(G, ns, E->iMPanel, Integrand, UserData,
                       IDim, MaxEvals, RelTol, AbsTol, Omega, KN,
-                      E->MIndex, -1.0, ResultM);
-     VecPlusEquals(Result, 1.0, ResultM, IDim);
-     delete[] ResultM;
+                      E->MIndex, -1.0, ResultM.data());
+     VecPlusEquals(Result, 1.0, ResultM.data(), IDim);
    };
 
 }
@@ -575,26 +574,24 @@ void GetPanelPanelCubature(RWGGeometry *G, int ns1, int np1, int ns2, int np2,
      int NumPts, Order = (MaxEvals==36) ? 4 : 9;
      double uv[4], *TCR=GetTCR(Order,&NumPts);
      memset(Result, 0, IDim*sizeof(double));
-     double *DeltaResult=new double[IDim];
+     std::vector<double> DeltaResult(IDim);
      for(int np=0; np<NumPts; np++)
       for(int npp=0; npp<NumPts; npp++)
        { double u1=TCR[3*np+0];  double v1=TCR[3*np+1];  double w=TCR[3*np+2];
          double u2=TCR[3*npp+0]; double v2=TCR[3*npp+1]; double wp=TCR[3*npp+2];
          uv[0] = u1+v1; uv[1] = v1; uv[2] = u2+v2; uv[3] = v2;
-         GPPCIntegrand(4, uv, (void *)Data, IDim, DeltaResult);
+         GPPCIntegrand(4, uv, static_cast<void *>(Data), IDim, DeltaResult.data());
          for(int n=0; n<IDim; n++)
           Result[n] += w*wp*DeltaResult[n];
        };
-     delete[] DeltaResult;
    }
   else
    { Data->UseSquareMapping=true;
-     double *Error  = new double[IDim];
+     std::vector<double> Error(IDim);
      double Lower[4]={0.0, 0.0, 0.0, 0.0};
      double Upper[4]={1.0, 1.0, 1.0, 1.0};
      adapt_integrate(IDim, GPPCIntegrand, (void *)Data,
-                     4, Lower, Upper, MaxEvals, AbsTol, RelTol, Result, Error);
-     delete[] Error;
+                     4, Lower, Upper, MaxEvals, AbsTol, RelTol, Result, Error.data());
    };
 }
 
@@ -608,10 +605,10 @@ void GetBFBFCubature(RWGGeometry *G, int ns1, int ne1, int ns2, int ne2,
                      cdouble Omega, HVector *KN,
                      double *Result)
 {
-  double *ResultPP = new double[IDim];
-  double *ResultPM = new double[IDim];
-  double *ResultMP = new double[IDim];
-  double *ResultMM = new double[IDim];
+  std::vector<double> ResultPP(IDim);
+  std::vector<double> ResultPM(IDim);
+  std::vector<double> ResultMP(IDim);
+  std::vector<double> ResultMM(IDim);
 
   RWGEdge *E1 = G->Surfaces[ns1]->GetEdgeByIndex(ne1);
   RWGEdge *E2 = G->Surfaces[ns2]->GetEdgeByIndex(ne2);
@@ -626,28 +623,28 @@ void GetBFBFCubature(RWGGeometry *G, int ns1, int ne1, int ns2, int ne2,
   GetPanelPanelCubature(G, ns1, np1, ns2, np2, Displacement,
                         Integrand, UserData, 
                         IDim, MaxEvals, RelTol, AbsTol, Omega, KN, 
-                        E1->PIndex, +1.0, E2->PIndex, +1.0, ResultPP);
+                        E1->PIndex, +1.0, E2->PIndex, +1.0, ResultPP.data());
 
   np1 = E1->iPPanel;
   np2 = E2->iMPanel;
   GetPanelPanelCubature(G, ns1, np1, ns2, np2, Displacement,
                         Integrand, UserData, 
                         IDim, MaxEvals, RelTol, AbsTol, Omega, KN, 
-                        E1->PIndex, +1.0, E2->MIndex, -1.0, ResultPM);
+                        E1->PIndex, +1.0, E2->MIndex, -1.0, ResultPM.data());
 
   np1 = E1->iMPanel;
   np2 = E2->iPPanel;
   GetPanelPanelCubature(G, ns1, np1, ns2, np2, Displacement,
                         Integrand, UserData, 
                         IDim, MaxEvals, RelTol, AbsTol, Omega, KN, 
-                        E1->MIndex, -1.0, E2->PIndex, +1.0, ResultMP);
+                        E1->MIndex, -1.0, E2->PIndex, +1.0, ResultMP.data());
 
   np1 = E1->iMPanel;
   np2 = E2->iMPanel;
   GetPanelPanelCubature(G, ns1, np1, ns2, np2, Displacement,
                         Integrand, UserData, 
                         IDim, MaxEvals, RelTol, AbsTol, Omega, KN, 
-                        E1->MIndex, -1.0, E2->MIndex, -1.0, ResultMM);
+                        E1->MIndex, -1.0, E2->MIndex, -1.0, ResultMM.data());
                         
   /*--------------------------------------------------------------*/
   /*--------------------------------------------------------------*/
@@ -655,11 +652,6 @@ void GetBFBFCubature(RWGGeometry *G, int ns1, int ne1, int ns2, int ne2,
   for(int n=0; n<IDim; n++)
    Result[n] = ResultPP[n] + ResultPM[n] + ResultMP[n] + ResultMM[n];
 
-  delete[] ResultPP;
-  delete[] ResultPM;
-  delete[] ResultMP;
-  delete[] ResultMM;
-  
 }
 
 /* This and the next routine are type-1 panel and panel-panel */

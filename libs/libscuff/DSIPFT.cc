@@ -274,7 +274,7 @@ std::unique_ptr<HMatrix> GetSCRMatrix(const char *DSIMesh, double DSIRadius, int
   /*--------------------------------------------------------------*/
   if (DSIMesh)
    { 
-     RWGSurface *BS=new RWGSurface(DSIMesh);
+     std::unique_ptr<RWGSurface> BS=std::make_unique<RWGSurface>(DSIMesh);
      SCRMatrix = std::make_unique<HMatrix>(BS->NumPanels, 7);
      for(int np=0; np<BS->NumPanels; np++)
       { 
@@ -298,7 +298,6 @@ std::unique_ptr<HMatrix> GetSCRMatrix(const char *DSIMesh, double DSIRadius, int
         SCRMatrix->SetEntry(np, 5, Sign*ZHat[2]);
         SCRMatrix->SetEntry(np, 6, BS->Panels[np]->Area);
       };
-     delete BS;
    }
   /*--------------------------------------------------------------*/
   /*--------------------------------------------------------------*/
@@ -509,7 +508,7 @@ void GetDSIPFT(RWGGeometry *G, cdouble Omega, double *kBloch,
   double **ByPanel=nullptr;
   std::unique_ptr<RWGSurface> BS;
   if (DSIMesh && PlotFileName)
-   { BS.reset(new RWGSurface(DSIMesh));
+   { BS = std::make_unique<RWGSurface>(DSIMesh);
      if (GT1) BS->Transform(GT1);
      if (GT2) BS->Transform(GT2);
      ByPanel = (double **)mallocEC(NUMPFT*sizeof(double *));

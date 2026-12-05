@@ -28,6 +28,8 @@
 #include <string.h>
 #include <math.h>
 
+#include <vector>
+
 #include <libhrutil.h>
 #include <libTriInt.h>
 #include <libhmat.h>
@@ -281,8 +283,8 @@ void *AssembleRHS_Thread(void *data)
   /***************************************************************/
   /***************************************************************/
   /***************************************************************/
-  IncField **PositiveIFs = new IncField *[NIF];
-  IncField **NegativeIFs = new IncField *[NIF];
+  std::vector<IncField *> PositiveIFs(NIF);
+  std::vector<IncField *> NegativeIFs(NIF);
   int NPositiveIFs;
   int NNegativeIFs;
 
@@ -334,9 +336,9 @@ void *AssembleRHS_Thread(void *data)
         if (nt==TD->NumTasks) nt=0;
         if (nt!=TD->nt) continue;
 
-        GetInnerProducts(S,ne, 
-                         PositiveIFs, NPositiveIFs,
-                         NegativeIFs, NNegativeIFs,
+        GetInnerProducts(S,ne,
+                         PositiveIFs.data(), NPositiveIFs,
+                         NegativeIFs.data(), NNegativeIFs,
                          &EProd, IsPEC ? nullptr : &HProd );
 
         if ( IsPEC )
@@ -352,11 +354,8 @@ void *AssembleRHS_Thread(void *data)
 
    }; // for no=...
 
-  delete[] PositiveIFs;
-  delete[] NegativeIFs;
-
   return nullptr;
- 
+
 }
 
 /***************************************************************/
@@ -383,25 +382,24 @@ void RWGGeometry::AssembleRHSVector(cdouble Omega, double *kBloch,
   ReferenceTD.RHS=&RHS;
 
 #ifdef USE_PTHREAD
-  ThreadData *TDs = new ThreadData[NumThreads], *TD;
-  pthread_t *Threads = new pthread_t[NumThreads];
+  std::vector<ThreadData> TDs(NumThreads);
+  std::vector<pthread_t> Threads(NumThreads-1);
   for(nt=0; nt<NumThreads; nt++)
-   { 
-     TD=&(TDs[nt]);
+   {
+     ThreadData *TD=&(TDs[nt]);
      *TD = ReferenceTD;
      TD->nt=nt;
      TD->NumTasks=NumThreads;
 
      if (nt+1 == NumThreads)
-       AssembleRHS_Thread((void *)TD);
+       AssembleRHS_Thread(static_cast<void *>(TD));
      else
-       pthread_create( &(Threads[nt]), 0, AssembleRHS_Thread, (void *)TD);
+       { if ( pthread_create( &(Threads[nt]), nullptr, AssembleRHS_Thread, static_cast<void *>(TD) ) )
+          ErrExit("AssembleRHSVector: pthread_create failed");
+       };
    };
   for(nt=0; nt<NumThreads-1; nt++)
-   pthread_join(Threads[nt],0);
-
-  delete[] Threads;
-  delete[] TDs;
+   pthread_join(Threads[nt],nullptr);
 
 #else
 
