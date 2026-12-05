@@ -27,11 +27,14 @@
 #ifdef HAVE_CONFIG_H
   #include <config.h>
 #endif
+#include <memory>
 #include <vector>
 
 #include "libscuff.h"
 
 namespace scuff {
+
+struct EquivalentEdgePairSubTable;
 
 using ParentPairData = struct ParentPairData
  { int nea, neb;
@@ -79,7 +82,11 @@ public:
 // private:
    RWGGeometry *G;
    int nsa, nsb;
-   void *MasterTable;
+
+   /* the interior sub-table; the type is private to
+      EquivalentEdgePairs.cc, hence the forward declaration and the
+      out-of-line destructor. */
+   std::unique_ptr<EquivalentEdgePairSubTable> MasterTable;
  };
 
 } // namespace scuff 

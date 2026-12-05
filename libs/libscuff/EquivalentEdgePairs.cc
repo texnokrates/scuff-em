@@ -466,6 +466,9 @@ bool AddEquivalentPair(EquivalentEdgePairSubTable *Table,
   return AddEquivalentPair(Table, ParentPair, ChildPair);
 }
 
+/* merge Branch's contents into Tree.  Branch's lifetime is the
+   caller's responsibility (it used to be deleted here, back when
+   the caller managed the sub-tables with bare pointers).          */
 void MergeEEPSubTables(EquivalentEdgePairSubTable *Tree,
                        EquivalentEdgePairSubTable *Branch)
 {
@@ -495,7 +498,6 @@ void MergeEEPSubTables(EquivalentEdgePairSubTable *Tree,
      if ( !TreeParentPair.Equal(BranchParentPair) )
       AddEquivalentPair(Tree, TreeParentPair, BranchParentPair);
    }
-  delete Branch;
 }
 
 /******************************************************************/
@@ -529,9 +531,9 @@ EquivalentEdgePairTable::EquivalentEdgePairTable(RWGGeometry *_G, int _nsa, int 
 #endif
 
   int NumThreads = GetNumThreads();
-  std::vector<EquivalentEdgePairSubTable *> BranchTables(NumThreads);
+  std::vector<std::unique_ptr<EquivalentEdgePairSubTable>> BranchTables(NumThreads);
   for(int nt=0; nt<NumThreads; nt++)
-   { BranchTables[nt] = new EquivalentEdgePairSubTable;
+   { BranchTables[nt] = std::make_unique<EquivalentEdgePairSubTable>();
      BranchTables[nt]->Sa = G->Surfaces[nsa];
      BranchTables[nt]->Sb = G->Surfaces[nsb];
    }
@@ -548,7 +550,7 @@ EquivalentEdgePairTable::EquivalentEdgePairTable(RWGGeometry *_G, int _nsa, int 
        if (nt != nTask) continue;
 
        EdgePair Pair(nea, neb);
-       if (ChildInTable(BranchTables[nt],Pair)) continue;
+       if (ChildInTable(BranchTables[nt].get(),Pair)) continue;
 
        EdgePairSignature EPSig           = GetEdgePairSignature(Sa, nea, Sb, neb, &(Pair.Signs));
        EPSigMap::iterator Representative = BranchTables[nt]->EPRepresentatives.find(EPSig);
@@ -558,7 +560,7 @@ EquivalentEdgePairTable::EquivalentEdgePairTable(RWGGeometry *_G, int _nsa, int 
         }
        else
         { EdgePair TablePair = Representative->second;
-          AddEquivalentPair(BranchTables[nt], TablePair, Pair);
+          AddEquivalentPair(BranchTables[nt].get(), TablePair, Pair);
         }
      }
 
@@ -567,7 +569,7 @@ EquivalentEdgePairTable::EquivalentEdgePairTable(RWGGeometry *_G, int _nsa, int 
      int NumChildPairs       = BranchTables[nt]->Parents.size();
      Log("Thread %i: %i/%i parents/children",nt,NumParentPairs,NumChildPairs);
      if (nt==0) continue;
-     MergeEEPSubTables(BranchTables[0], BranchTables[nt]);
+     MergeEEPSubTables(BranchTables[0].get(), BranchTables[nt].get());
    }
    
  // FIXME
@@ -583,39 +585,38 @@ EquivalentEdgePairTable::EquivalentEdgePairTable(RWGGeometry *_G, int _nsa, int 
   Log(" Of %i total edge-edge pairs on surfaces (%i,%i) (%s,%s):",NEPairs,nsa,nsb,Sa->Label,Sb->Label);
   Log("    %i are children (savings of %.0f %%)",NumChildPairs,100.0*((double)NumChildPairs)/((double)NEPairs));
   Log("    %i are parents (%.1f %%)",NumParentPairs, 100.0*((double)NumParentPairs) / ((double)NEPairs));
-  MasterTable = (void *)BranchTables[0];
+  MasterTable = std::move(BranchTables[0]);
 }
 
 /***************************************************************/
 /***************************************************************/
 /***************************************************************/
 EquivalentEdgePairTable::~EquivalentEdgePairTable()
-{ delete static_cast<EquivalentEdgePairSubTable *>(MasterTable);
+{ /* MasterTable's sub-table is freed by its unique_ptr member; this
+     out-of-line definition is still required because the sub-table
+     type is only completed inside this .cc file. */
 }
 
 bool EquivalentEdgePairTable::HasParent(int neaChild, int nebChild, int *neaParent, int *nebParent, SignPattern *Signs)
-{ 
-  EquivalentEdgePairSubTable *Table=(EquivalentEdgePairSubTable *)MasterTable;
-  bool Status=ChildInTable(Table, EdgePair(neaChild,nebChild), neaParent, nebParent, Signs);
-  return Status;
+{
+  return ChildInTable(MasterTable.get(), EdgePair(neaChild,nebChild), neaParent, nebParent, Signs);
 }
 
 ParentPairList EquivalentEdgePairTable::GetParents()
-{ 
-  EquivalentEdgePairSubTable *Table=(EquivalentEdgePairSubTable *)MasterTable;
+{
+  const ChildPairMap &Children=MasterTable->Children;
   ParentPairList ParentPairs;
-  for(ChildPairMap::iterator it=Table->Children.begin(); it!=Table->Children.end(); it++)
+  for(ChildPairMap::const_iterator it=Children.begin(); it!=Children.end(); it++)
    ParentPairs.push_back( ParentPairData(it->first.nea, it->first.neb) );
   return ParentPairs;
 }
 
 ChildPairList EquivalentEdgePairTable::GetChildren(int neaParent, int nebParent, bool IncludeParent)
-{ 
-  EquivalentEdgePairSubTable *Table=(EquivalentEdgePairSubTable *)MasterTable;
+{
   ChildPairList ChildPairs;
   if (IncludeParent) ChildPairs.push_back(ChildPairData(neaParent, nebParent));
-  ChildPairMap::iterator it=Table->Children.find( EdgePair(neaParent, nebParent) );
-  if (it!=Table->Children.end())
+  ChildPairMap::iterator it=MasterTable->Children.find( EdgePair(neaParent, nebParent) );
+  if (it!=MasterTable->Children.end())
    { const EdgePair *ParentEdgePair = &(it->first);
      EdgePairSet *ChildEdgePairs    = &(it->second);
      for(EdgePairSet::iterator ChildEdgePair=ChildEdgePairs->begin(); ChildEdgePair!=ChildEdgePairs->end(); ChildEdgePair++)
@@ -625,14 +626,10 @@ ChildPairList EquivalentEdgePairTable::GetChildren(int neaParent, int nebParent,
 }
 
 int EquivalentEdgePairTable::NumParents()
-{ EquivalentEdgePairSubTable *Table = (EquivalentEdgePairSubTable *)MasterTable;
-  return Table->Children.size();
-}
+{ return MasterTable->Children.size(); }
 
 int EquivalentEdgePairTable::NumChildren()
-{ EquivalentEdgePairSubTable *Table = (EquivalentEdgePairSubTable *)MasterTable;
-  return Table->Parents.size();
-}
+{ return MasterTable->Parents.size(); }
 
 /***************************************************************/
 /***************************************************************/
@@ -656,7 +653,7 @@ char *GetStandardEEPTFilePath(RWGSurface *Sa, RWGSurface *Sb)
 /***************************************************************/
 void EquivalentEdgePairTable::Export(const char *FileName)
 { if (FileName==nullptr) FileName=GetStandardEEPTFilePath(G->Surfaces[nsa], G->Surfaces[nsb]);
-  ExportEEPSubTable( (EquivalentEdgePairSubTable *)MasterTable, FileName); 
+  ExportEEPSubTable(MasterTable.get(), FileName);
   Log("Exported EEPTable(%i,%i) to file %s.\n",nsa,nsb,FileName);
 }
 
