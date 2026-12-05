@@ -195,9 +195,9 @@ void GetOptimalGridSpacing1D(GBarAccelerator *GBA, double x, double Rho,
    { RhoMin = Rho-Delta[1]; RhoMax=Rho;
    };
 
-  Interp2D *I2D=new Interp2D(xMin,     xMax, 2,
-                             RhoMin, RhoMax, 2,
-                             2, GBarVDPhi2D, (void *)GBA, LMDI_LOGLEVEL_NONE);
+  auto I2D=std::make_unique<Interp2D>(xMin,     xMax, 2,
+                                      RhoMin, RhoMax, 2,
+                                      2, GBarVDPhi2D, static_cast<void *>(GBA), LMDI_LOGLEVEL_NONE);
 
   /***************************************************************/
   /***************************************************************/
@@ -236,8 +236,6 @@ void GetOptimalGridSpacing1D(GBarAccelerator *GBA, double x, double Rho,
          };
       };
    };
-
-  delete I2D;
 
 #if 0
   if (RWGGeometry::LogLevel >= SCUFF_VERBOSE2)
@@ -280,11 +278,11 @@ void GetOptimalGridSpacing2D(GBarAccelerator *GBA,
   /***************************************************************/
   /***************************************************************/
   /***************************************************************/
-  Interp3D *I3D=new Interp3D(x, x+Delta[0],   2,
-                             y, y+Delta[1],   2,
-                             z, z+Delta[2],   2,
-                             2,   GBarVDPhi3D, (void *)GBA,
-                             LMDI_LOGLEVEL_NONE);
+  auto I3D=std::make_unique<Interp3D>(x, x+Delta[0],   2,
+                                      y, y+Delta[1],   2,
+                                      z, z+Delta[2],   2,
+                                      2,   GBarVDPhi3D, static_cast<void *>(GBA),
+                                      LMDI_LOGLEVEL_NONE);
 
   /***************************************************************/
   /***************************************************************/
@@ -318,10 +316,8 @@ void GetOptimalGridSpacing2D(GBarAccelerator *GBA,
        RelError = abs(dGInterp[Nu]-dGExact[Nu]) / abs(dGExact[Nu]);
        double OptDeltaNu = Delta[Mu] * pow( RelTol/RelError, 0.33 );
        OptimalDelta[Mu] = fmin(OptimalDelta[Mu], OptDeltaNu);
-     };
+      };
    };
-
-  delete I3D;
 
 #if 0
   Log("Optimal spacing at (%e,%e,%e)=(%e,%e,%e)",
@@ -350,16 +346,13 @@ GBarAccelerator *CreateGBarAccelerator(HMatrix *LBasis,
   /***************************************************************/
   /***************************************************************/
   /***************************************************************/
-  GBarAccelerator *GBA = (GBarAccelerator *)mallocEC( sizeof(GBarAccelerator) );
+  gsl::owner<GBarAccelerator *> GBA = new GBarAccelerator(); // value-init: zeroed like the old mallocEC
 
   GBA->k                  = k;
   GBA->kBloch             = kBloch;
   GBA->ExcludeInnerCells  = ExcludeInnerCells;
   GBA->RhoMin             = RhoMin;
   GBA->RhoMax             = RhoMax;
-  GBA->I2D                = 0;
-  GBA->I3D                = 0;
-  GBA->Interp             = 0;
 
   int LDim = GBA->LDim = LBasis->NC;
   for(int nd=0; nd<LDim; nd++)
@@ -411,7 +404,7 @@ GBarAccelerator *CreateGBarAccelerator(HMatrix *LBasis,
         dVec XMin(2), XMax(2);
         XMin[0] = -0.5*L0; XMax[0] = +0.5*L0;
         XMin[1] = RhoMin;  XMax[1] = RhoMax;
-        GBA->Interp=new InterpND(GBarVDPhi2DND, (void *)GBA, NF, XMin, XMax, RelTol, Verbose, ComplexData);
+        GBA->Interp=std::make_unique<InterpND>(GBarVDPhi2DND, static_cast<void *>(GBA), NF, XMin, XMax, RelTol, Verbose, ComplexData);
       }
      else
       { double Lx = GBA->LBV[0][0], Ly=GBA->LBV[1][1];
@@ -420,7 +413,7 @@ GBarAccelerator *CreateGBarAccelerator(HMatrix *LBasis,
         XMin[0] = -0.5*Lx; XMax[0] = +0.5*Lx;
         XMin[1] = -0.5*Ly; XMax[1] = +0.5*Ly;
         XMin[2] = RhoMin;  XMax[2] = RhoMax;
-        GBA->Interp=new InterpND(GBarVDPhi3DND, (void *)GBA, NF, XMin, XMax, RelTol, Verbose, ComplexData);
+        GBA->Interp=std::make_unique<InterpND>(GBarVDPhi3DND, static_cast<void *>(GBA), NF, XMin, XMax, RelTol, Verbose, ComplexData);
       }
      return GBA;
    }
@@ -493,7 +486,7 @@ GBarAccelerator *CreateGBarAccelerator(HMatrix *LBasis,
        }
 
       GBA->I3D=nullptr;
-      GBA->I2D=new Interp2D(XPoints.data(), nx, RhoPoints.data(), nRho, // NOLINT(cppcoreguidelines-owning-memory) -- owned by GBarAccelerator, deleted in DestroyGBarAccelerator
+      GBA->I2D=std::make_unique<Interp2D>(XPoints.data(), nx, RhoPoints.data(), nRho,
                             2, GBarVDPhi2D, static_cast<void *>(GBA), LMDILogLevel);
 
    }
@@ -546,10 +539,10 @@ GBarAccelerator *CreateGBarAccelerator(HMatrix *LBasis,
          if (nRho>NMax) nRho=NMax;
        }
 
-      GBA->I2D=0;
-      GBA->I3D=new Interp3D(-0.5*Lx, 0.5*Lx, nx, -0.5*Ly, 0.5*Ly, ny,
+      GBA->I2D=nullptr;
+      GBA->I3D=std::make_unique<Interp3D>(-0.5*Lx, 0.5*Lx, nx, -0.5*Ly, 0.5*Ly, ny,
                             RhoMin, RhoMax, nRho,
-                            2, GBarVDPhi3D, (void *)GBA, LMDILogLevel);
+                            2, GBarVDPhi3D, static_cast<void *>(GBA), LMDILogLevel);
    }
 
   return GBA;
@@ -559,14 +552,9 @@ GBarAccelerator *CreateGBarAccelerator(HMatrix *LBasis,
 /***************************************************************/
 /***************************************************************/
 /***************************************************************/
-void DestroyGBarAccelerator(GBarAccelerator *GBA)
+void DestroyGBarAccelerator(gsl::owner<GBarAccelerator *> GBA)
 {
-  if (GBA == nullptr)
-   return;
-  delete GBA->I2D;    // NOLINT(cppcoreguidelines-owning-memory) -- owned by GBarAccelerator, allocated in CreateGBarAccelerator
-  delete GBA->I3D;    // NOLINT(cppcoreguidelines-owning-memory) -- owned by GBarAccelerator, allocated in CreateGBarAccelerator
-  delete GBA->Interp; // NOLINT(cppcoreguidelines-owning-memory) -- owned by GBarAccelerator, allocated in CreateGBarAccelerator
-  free(GBA);          // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory) -- C-style allocator paired with CreateGBarAccelerator
+  delete GBA;
 }
 
 /***************************************************************/
@@ -693,7 +681,7 @@ cdouble GetGBar_1D(double R[3], GBarAccelerator *GBA,
   /*--------------------------------------------------------------*/
   double Rho2 = R[1]*R[1] + R[2]*R[2];
   double Rho=sqrt(Rho2);
-  if ( (GBA->I2D==0 && GBA->Interp==0) || Rho<GBA->RhoMin || Rho>GBA->RhoMax)
+  if ( (!GBA->I2D && !GBA->Interp) || Rho<GBA->RhoMin || Rho>GBA->RhoMax)
    return GetGBarFullEwald(R, GBA, dGBar, ddGBar);
 
   /*--------------------------------------------------------------*/
@@ -848,7 +836,7 @@ cdouble GetGBar_2D(double R[3], GBarAccelerator *GBA,
   /* the interpolation step                                       */
   /*--------------------------------------------------------------*/
   double Rho = fabs(R[2]);
-  if ( (GBA->I3D==0 && GBA->Interp==0) || Rho<GBA->RhoMin || Rho>GBA->RhoMax)
+  if ( (!GBA->I3D && !GBA->Interp) || Rho<GBA->RhoMin || Rho>GBA->RhoMax)
    return GetGBarFullEwald(R, GBA, dGBar, ddGBar);
  
   /*--------------------------------------------------------------*/

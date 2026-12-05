@@ -26,6 +26,8 @@
 #ifndef GBARACCELERATOR_H
 #define GBARACCELERATOR_H
 
+#include <memory>
+
 #include "libscuff.h"
 #include "libMDInterp.h"
 
@@ -56,22 +58,25 @@ using GBarAccelerator = struct GBarAccelerator
 
    bool ForceFullEwald;
 
-   Interp2D *I2D;
-   Interp3D *I3D;
-   InterpND *Interp;
+   std::unique_ptr<Interp2D> I2D;
+   std::unique_ptr<Interp3D> I3D;
+   std::unique_ptr<InterpND> Interp;
 
  };
 
 /***************************************************************/
+/* CreateGBarAccelerator returns an owning pointer: the caller
+   destroys it with DestroyGBarAccelerator (I.11/I.12).  The raw
+   gsl::owner<> channel stays because the accelerator is embedded
+   in libscuff's internal arg structs by bare pointer.           */
 /***************************************************************/
-/***************************************************************/
-GBarAccelerator *CreateGBarAccelerator(HMatrix *LBasis,
+gsl::owner<GBarAccelerator *> CreateGBarAccelerator(HMatrix *LBasis,
                                        double RhoMin, double RhoMax,
                                        cdouble k, double *kBloch,
                                        double RelTol, bool ExcludeInnerCells,
                                        int LMDILogLevel=LMDI_LOGLEVEL_TERSE);
 
-void DestroyGBarAccelerator(GBarAccelerator *GBA);
+void DestroyGBarAccelerator(gsl::owner<GBarAccelerator *> GBA);
 
 cdouble GetGBar(double R[3], GBarAccelerator *GBA,
                 cdouble *dGBar=nullptr, cdouble *ddGBar=nullptr,
