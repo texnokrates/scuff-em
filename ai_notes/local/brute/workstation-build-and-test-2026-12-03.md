@@ -2,16 +2,38 @@
 
 Verified configure/build/test procedure for the `brute` workstation (Ubuntu 24.04, 80 hardware threads, **no root privileges**). Contains the standing local convention plus the machine-specific gotchas that cost configure/build/test attempts on 2026-12-03; use the commands verbatim.
 
-## Local convention: two dev builds, sanitizers on
+## Local convention: dev builds, sanitizers on
 
-All development verification on this machine uses **two RelWithDebInfo builds, both with `SCUFF_ENABLE_SANITIZERS=ON`** (user instruction, 2026-12-03):
+All development verification on this machine uses **RelWithDebInfo builds with `SCUFF_ENABLE_SANITIZERS=ON`** (user instruction, 2026-12-03). Since 2026-12-05 there are **three** standing build directories:
 
-| Directory | GSL | DCUTRI | libGDSII | Purpose |
-|---|---|---|---|---|
-| `build-full/` | ON | OFF | ON | Feature-complete path (GSL spherical-wave code, GDSII ports) |
-| `build-min/` | OFF | OFF | OFF | Minimal-dependency path |
+| Directory | Compiler | Thread backend | GSL | DCUTRI | libGDSII | Purpose |
+|---|---|---|---|---|---|---|
+| `build-full/` | gcc-13 | OpenMP | ON | OFF | ON | Feature-complete path (GSL spherical-wave code, GDSII ports) |
+| `build-min/` | gcc-13 | OpenMP | OFF | OFF | OFF | Minimal-dependency path |
+| `build-clang-pthreads/` | clang-23 (user-local LLVM 23) | **Pthreads** | ON | OFF | ON | Isolates the compiler + `SCUFF_THREAD_BACKEND=Pthreads` variables vs `build-full`; used to exercise the `USE_PTHREAD` code paths (e.g. `AssembleRHSVector`'s pthread dispatch) |
 
-Verify (full CTest) on **both** builds. Both configure with `-DSCUFF_TEST_OMP_THREADS=20` (user decision, 2026-12-03): the OpenMP thread count exported to the integration tests (repo default 2, sized for the small CI runners). At 20 test threads both passed 14/14 under ASan+UBSan on 2026-12-03 in ~6 min each at `-j 8` (`Mie` 357 s, `Fresnel` 182 s); at the default 2 test threads the same suites took ~28.5 min each, dominated by `Mie` (1700 s at 198% CPU). The two suites can run concurrently.
+Verify (full CTest) on the gcc builds; run at least the fast set plus targeted suites (e.g. `Mie`) on `build-clang-pthreads`. The gcc builds configure with `-DSCUFF_TEST_OMP_THREADS=20` (user decision, 2026-12-03): the OpenMP thread count exported to the integration tests (repo default 2, sized for the small CI runners). At 20 test threads both passed 14/14 under ASan+UBSan on 2026-12-03 in ~6 min each at `-j 8` (`Mie` 357 s, `Fresnel` 182 s); at the default 2 test threads the same suites took ~28.5 min each, dominated by `Mie` (1700 s at 198% CPU). The two suites can run concurrently.
+
+### `build-clang-pthreads` recipe and gotchas (2026-12-05)
+
+```bash
+cmake -S . -B build-clang-pthreads \
+  -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DCMAKE_C_COMPILER="$HOME/.local/bin/clang" \
+  -DCMAKE_CXX_COMPILER="$HOME/.local/bin/clang++" \
+  -DHDF5_ROOT=/usr -DCMAKE_PREFIX_PATH="$HOME/.local" \
+  -DSCUFF_WITH_GSL=ON -DSCUFF_WITH_DCUTRI=OFF -DSCUFF_WITH_GDSII=ON \
+  -DSCUFF_THREAD_BACKEND=Pthreads \
+  -DSCUFF_ENABLE_SANITIZERS=ON \
+  -DCMAKE_CXX_FLAGS="-Wno-register --gcc-install-dir=/usr/lib/gcc/x86_64-linux-gnu/13" \
+  -DSCUFF_TEST_OMP_THREADS=20 \
+  -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+```
+
+- The extra `-DSCUFF_CXX_FLAGS` items are **mandatory** on this machine: (1) the vendored cmatheval flex scanner uses the `register` specifier, which clang errors on in C++17+ (gcc only warns); (2) because `clang++` itself lives under `~/.local/bin`, clang's GCC-install detection finds the **stale GCC 10.2.1 toolchain in `~/.local` first** — whose libstdc++ is old/partial (missing FP `std::from_chars`, and some standard headers fail to resolve). `--gcc-install-dir` pins the system GCC 13 install. (Direct clang++ compiles of toy files succeed without the pin; full-project builds hit the stale headers.)
+- **clang-tidy needs the same pin** when linting TUs whose compile command contains `-I"$HOME/.local/include"` (the `scuff_scuffsolver` target pulls libGDSII's include dir that way): the `-I` flag skews clang's GCC detection to the 10.2.1 install, standard headers go missing, the broken AST then emits bogus `cppcoreguidelines-init-variables` warnings. Add `-extra-arg=--gcc-install-dir=/usr/lib/gcc/x86_64-linux-gnu/13` as its **own** `-extra-arg` (a combined single string does not split).
+- Under the `Pthreads` backend the tests' exported `OMP_NUM_THREADS` is inert: `GetNumThreads()` falls back to `GetNumProcs()` = 80 (nothing calls `SetNumThreads`), so tests there run 80-thread assemblies in the pthread-coded paths while every `#pragma omp` site compiles to serial code (no `-fopenmp`). Expect `Mie` ≈ 14 min under ASan vs ~6-8 min on the OpenMP builds; the `scuff-*` phases are mostly one-core.
+- 2026-12-05: Mie golden suite **passed** on this build after the `USE_PTHREAD` RHS-assembly containerization (`ai_notes/libscuff-stdlib-modernization-2026-12-05.md`).
 
 Thread count does **not** perturb the Mie results: controlled 2- vs 20-thread reruns of the `LossySphere_327` EMTPFT/DSIPFT/Moments outputs are identical to all printed digits, and the fresh runs equal the 2018-vintage `tests/Mie/reference/` files exactly for EMTPFT/DSIPFT and to ≤3.2e-9 relative (`Moments`) — far inside the checklist tolerances (ABSTOL 1e-6 / RELTOL 1e-2). The residual reference gap is a fixed offset of the 2018 reference-generation environment (different CPU/LAPACK generation), not thread- or run-to-run noise. Caveat: scuff-scatter *appends* to its output files, so after an interrupted or killed suite run the `tests/Mie` working directory retains stale rows from earlier runs; clear them before trusting a rerun's raw files.
 

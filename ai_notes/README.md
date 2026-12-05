@@ -18,6 +18,7 @@ Shared cross-session engineering notes for SCUFF-EM. Read the relevant note(s) b
 
 ## C++23 & Core Guidelines Modernization Workstream
 
+- [`libscuff-stdlib-modernization-2026-12-05.md`](libscuff-stdlib-modernization-2026-12-05.md) — 2026-12-05 session: libscuff/libscuffSolver bare-new/delete containerization, GBarAccelerator + EquivalentEdgePairs + port-list ownership, string_view/std::string/std::filesystem sweeps, USE_PTHREAD-backend validation, clang-tidy toolchain-pin gotchas, and the standing *stdlib-over-custom-helpers* convention (user directive 2026-12-05).
 - [`c++23-status-2026-10-27.md`](c++23-status-2026-10-27.md) — Orientation & status log for the C++23 / CLI11 / ownership-discipline / Core Guidelines modernization workstream.
 - [`core-guidelines-survey-2026-10-27.md`](core-guidelines-survey-2026-10-27.md) — Repository-wide ISO C++ Core Guidelines defect survey, C vs C++23 disposition, and `.clang-tidy` ratchet plan.
 - [`c++23-migration-plan-2026-10-26.md`](c++23-migration-plan-2026-10-26.md) — Master plan for C++23 modernization and CLI11 migration.
@@ -39,7 +40,8 @@ Shared cross-session engineering notes for SCUFF-EM. Read the relevant note(s) b
 
 Notes that apply to a single build machine live in `ai_notes/local/<machine-name>/` and are exempt from the machine-independence expectations of top-level notes: they may contain machine-local paths, commands, and recipes (toolchain quirks, locally installed dependencies, per-machine build/test conventions, environment divergences). Top-level notes remain machine-independent — keep absolute paths and machine-specific install recipes out of them.
 
-- [`local/brute/`](local/brute/) — workstation `brute`: [`workstation-build-and-test-2026-12-03.md`](local/brute/workstation-build-and-test-2026-12-03.md) — two-build verification convention (`build-full` GSL+libGDSII ON / `build-min` all OFF, both with sanitizers; intentionally divergent BLAS/LAPACK), `~/.local` dependency installs (GSL 2.8, PIC libGDSII), toolchain shadowing and LSan/ptrace gotchas.
+=======
+- [`local/brute/`](local/brute/) — workstation `brute`: [`workstation-build-and-test-2026-12-03.md`](local/brute/workstation-build-and-test-2026-12-03.md) — three-build verification convention (`build-full` GSL+libGDSII ON / `build-min` all OFF, both gcc-13+OpenMP; `build-clang-pthreads` clang-23+Pthreads backend, all with sanitizers; intentionally divergent BLAS/LAPACK), `~/.local` dependency installs (GSL 2.8, PIC libGDSII, LLVM 23), toolchain shadowing and LSan/ptrace gotchas.
 
 ---
 
