@@ -516,19 +516,31 @@ GBarAccelerator *CreateGBarAccelerator(HMatrix *LBasis,
          GetOptimalGridSpacing2D(GBA, -0.5*Lx, -0.5*Ly, RhoMax, RelTol, Delta, MinDelta);
        };
 
-      int nx   = ceil( Lx / MinDelta[0] );
+      /* a grid-spacing sample can come out non-finite when an Ewald
+         evaluation vanishes identically at a sampling point (the
+         relative-error estimate is then 0/0); ceil() on such a value
+         is UB (and aborts under UBSan).  The LDim==1 branch above
+         uses the same fallback idiom.                       */
+      double DeltaX = MinDelta[0];
+      int nx   = (std::isfinite(DeltaX) && DeltaX > 0.0)
+                 ? static_cast<int>(std::ceil( Lx / DeltaX )) : 2;
       if (nx<2) nx=2;
 
-      int ny   = ceil( Ly / MinDelta[1] );
+      double DeltaY = MinDelta[1];
+      int ny   = (std::isfinite(DeltaY) && DeltaY > 0.0)
+                 ? static_cast<int>(std::ceil( Ly / DeltaY )) : 2;
       if (ny<2) ny=2;
 
-      int nRho; 
+      int nRho;
       if (RhoMax<=RhoMin)
-       { RhoMax = RhoMin + MinDelta[0];
+       { RhoMax = RhoMin + ( (std::isfinite(MinDelta[0]) && MinDelta[0] > 0.0)
+                             ? MinDelta[0] : 0.1*Lx );
          nRho=2;
        }
       else
-       { nRho = ceil( (RhoMax-RhoMin) / MinDelta[1] );
+       { double DeltaRho = MinDelta[1];
+         nRho = (std::isfinite(DeltaRho) && DeltaRho > 0.0)
+                ? static_cast<int>(std::ceil( (RhoMax-RhoMin) / DeltaRho )) : 2;
          if (nRho<2) nRho=2;
        }
 
