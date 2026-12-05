@@ -29,6 +29,7 @@
 #include <stdarg.h>
 
 #include <memory>
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -925,7 +926,7 @@ std::unique_ptr<HVector> RWGSurface::MakeMeshPlot(MeshDataFunc MDFunc, void *Use
   /***************************************************************/
   /* try to open output file and write user's GMSH PP options    */
   /***************************************************************/
-  std::string PPFileName = std::string(OutFileBase ? OutFileBase : GetFileBase(MeshFileName)) + ".pp";
+  std::string PPFileName = std::string(OutFileBase ? OutFileBase : std::filesystem::path(MeshFileName).stem().c_str()) + ".pp";
   FILE *f=fopen(PPFileName.c_str(),"w"); // NOLINT(cppcoreguidelines-owning-memory) -- closed on all paths below
   if (!f)
    { Warn("could not create output file %s",PPFileName.c_str());
@@ -1034,9 +1035,9 @@ std::unique_ptr<HMatrix> MakeMeshPlot(MeshDataFunc MDFunc, void *UserData,
 {
   std::string PPFileBase;
   if (CallerFileBase)
-   PPFileBase = std::string(CallerFileBase) + "." + GetFileBase(MeshFile);
+   PPFileBase = std::string(CallerFileBase) + "." + std::filesystem::path(MeshFile).stem().string();
   else
-   PPFileBase = GetFileBase(MeshFile);
+   PPFileBase = std::filesystem::path(MeshFile).stem().string();
   std::string FullFileBase = PPFileBase;
 
   std::unique_ptr<RWGSurface> S = std::make_unique<RWGSurface>(MeshFile);

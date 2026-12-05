@@ -36,6 +36,7 @@
 #include <mutex>
 #include <unordered_map>
 #include <shared_mutex>
+#include <filesystem>
 #include <string>
 
 #include <libhrutil.h>
@@ -156,18 +157,18 @@ FIBBICache::FIBBICache(char *MeshFileName)
      char CacheFileName[MAXSTR];
      int Status=1;
 
-     // first look for ${SCUFF_CACHE_PATH}/MeshFile.scuffcache 
+     // first look for ${SCUFF_CACHE_PATH}/MeshFile.scuffcache
      char *CacheDir=getenv("SCUFF_CACHE_PATH");
      if (CacheDir)
       { snprintf(CacheFileName, MAXSTR, "%s/%s.%s",
-                 CacheDir,GetFileBase(MeshFileName),SUFFIX);
+                 CacheDir,std::filesystem::path(MeshFileName).stem().c_str(),SUFFIX);
         Status=PreLoad(CacheFileName);
       };
 
      // next look for ./MeshFile.scuffcache
      if (Status!=0)
       { snprintf(CacheFileName, MAXSTR, "%s.%s",
-                 GetFileBase(MeshFileName),SUFFIX);
+                 std::filesystem::path(MeshFileName).stem().c_str(),SUFFIX);
         Status=PreLoad(CacheFileName);
       };
    };
@@ -326,9 +327,9 @@ void FIBBICache::Store(const char *MeshFileName)
   
   char *s=getenv("SCUFF_CACHE_PATH");
   if (!s)
-   snprintf(FileName,MAXSTR,"%s.%s",GetFileBase(MFNCopy),SUFFIX);
+   snprintf(FileName,MAXSTR,"%s.%s",std::filesystem::path(MFNCopy).stem().c_str(),SUFFIX);
   else
-   snprintf(FileName,MAXSTR,"%s/%s.%s",s,GetFileBase(MFNCopy),SUFFIX);
+   snprintf(FileName,MAXSTR,"%s/%s.%s",s,std::filesystem::path(MFNCopy).stem().c_str(),SUFFIX);
 
   /*--------------------------------------------------------------*/
   /*--------------------------------------------------------------*/

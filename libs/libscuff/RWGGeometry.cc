@@ -31,6 +31,7 @@
 #include <ctype.h>
 #include <fenv.h>
 
+#include <filesystem>
 #include <string_view>
 
 #include <libhrutil.h>
@@ -259,8 +260,8 @@ bool ProcessSpecialSCUFFGeoFileName(const char *GeoFileName)
    Log("           special file name: med=%s",MedStr);
 
   FILE *f=vfopen("%s.scuffgeo","w",GeoFileName);
-  fprintf(f,"OBJECT %s\n",GetFileBase(MeshStr));
-  fprintf(f," MESHFILE %s.msh\n",GetFileBase(MeshStr));
+  fprintf(f,"OBJECT %s\n",std::filesystem::path(MeshStr).stem().c_str());
+  fprintf(f," MESHFILE %s.msh\n",std::filesystem::path(MeshStr).stem().c_str());
   if (MatStr) 
    fprintf(f," MATERIAL %s\n",MatStr);
   fprintf(f,"ENDOBJECT\n");

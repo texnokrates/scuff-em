@@ -32,17 +32,18 @@
 
 #include "ParseMeshFiles.h"
 
+#include <algorithm>
+#include <cstddef>
+#include <filesystem>
+#include <mutex>
+#include <string>
+#include <vector>
+
 #ifdef HAVE_LIBGMSH
 
 extern "C" {
 #include <gmshc.h>
 }
-
-#include <algorithm>
-#include <cstddef>
-#include <mutex>
-#include <string>
-#include <vector>
 
 namespace scuff {
 
@@ -307,11 +308,11 @@ char *ParseMeshWithLibGmsh(const char *FullPath, int /*MeshTag*/,
                            dVec & /*VertexCoordinates*/,
                            iVec & /*PanelVertexIndices*/)
 {
-  const char *Ext = GetFileExtension(FullPath);
-  if (Ext != nullptr)
+  std::string Ext = std::filesystem::path(FullPath).extension().string();
+  if (!Ext.empty())
    return vstrdup("file %s: unknown extension %s (built-in readers support .msh and .mphtxt; "
                   "rebuild with -DSCUFF_WITH_GMSH=ON to read other formats via libgmsh)",
-                  FullPath, Ext);
+                  FullPath, Ext.c_str());
   return vstrdup("file %s: libgmsh backend not enabled (rebuild with -DSCUFF_WITH_GMSH=ON)",
                  FullPath);
 }

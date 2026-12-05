@@ -36,6 +36,9 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <filesystem>
+#include <string>
+
 #include "libscuff.h"
 #include "libscuffInternals.h"
 
@@ -151,13 +154,13 @@ bool TBlockCacheOp(int Op, RWGGeometry *G, int ns,
   else if (nr2!=-1 && G->RegionMPs[nr2]->Zeroed)
    strcat(K4VStr,"_Exterior");
     
-  char *FileBase = GetFileBase(S->MeshFileName); 
+  std::string FileBase = std::filesystem::path(S->MeshFileName).stem().string();
   int MeshTag    = S->MeshTag;
   char FileName[200];
   if (MeshTag != -1)
-   snprintf(FileName,200,"%s/%s_%i_%s.hdf5",Dir,FileBase,MeshTag,K4VStr);
+   snprintf(FileName,200,"%s/%s_%i_%s.hdf5",Dir,FileBase.c_str(),MeshTag,K4VStr);
   else
-   snprintf(FileName,200,"%s/%s_%s.hdf5",Dir,FileBase,K4VStr);
+   snprintf(FileName,200,"%s/%s_%s.hdf5",Dir,FileBase.c_str(),K4VStr);
 
   /***************************************************************/
   /***************************************************************/
@@ -182,7 +185,7 @@ bool TBlockCacheOp(int Op, RWGGeometry *G, int ns,
   FILE *f=nullptr;
   if (Op==TBCOP_READ)	
    {
-     Log("Attempting to read T-block (%s,%s) from file %s...",FileBase,z2s(Omega),FileName);
+     Log("Attempting to read T-block (%s,%s) from file %s...",FileBase.c_str(),z2s(Omega),FileName);
      struct stat st;
      int Status=stat(FileName, &st);
      f=fopen(FileName,"r");
@@ -218,7 +221,7 @@ bool TBlockCacheOp(int Op, RWGGeometry *G, int ns,
    }
   else //(Op==TBCOP_WRITE)
    { 
-     Log("Attempting to write T-block (%s,%s) to file %s...",FileBase,z2s(Omega),FileName);
+     Log("Attempting to write T-block (%s,%s) to file %s...",FileBase.c_str(),z2s(Omega),FileName);
      if (B==nullptr)
       { OwnsB=true;
         B=new HMatrix(NBF,NBF,M->RealComplex);

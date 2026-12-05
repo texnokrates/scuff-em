@@ -33,6 +33,7 @@
 
 #include <libhrutil.h>
 
+#include <filesystem>
 #include <memory>
 
 #include "libscuff.h"
@@ -322,7 +323,7 @@ HMatrix *GetMomentPFTMatrix(RWGGeometry *G, cdouble Omega, IncField *IF,
      static bool WrotePreamble=false;
      for(int nsa=0; nsa<NS; nsa++)
       { FILE *f=vfopen("%s.%s.MomentPFT","a",
-                        GetFileBase(G->GeoFileName),
+                        std::filesystem::path(G->GeoFileName).stem().c_str(),
                         G->Surfaces[nsa]->Label);
         if (!f) continue;
         if (!WrotePreamble)

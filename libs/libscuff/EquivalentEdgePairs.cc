@@ -32,6 +32,7 @@
 #include <unistd.h>
 #include <set>
 #include <map>
+#include <filesystem>
 #include <string_view>
 
 #ifdef HAVE_CONFIG_H
@@ -645,9 +646,12 @@ char *GetStandardEEPTFilePath(RWGSurface *Sa, RWGSurface *Sb)
   char *Dir = Sa->MeshFileDir;
   if (Dir==nullptr) Dir=PWD;
   if ( std::string_view(Sa->MeshFileName) == Sb->MeshFileName )
-   snprintf(Path,1000,"%s/%s.EEPTable",Dir,GetFileBase(Sa->MeshFileName));
+   snprintf(Path,1000,"%s/%s.EEPTable",Dir,
+            std::filesystem::path(Sa->MeshFileName).stem().c_str());
   else
-   snprintf(Path,100,"%s/%s_%s.EEPTable",Dir,GetFileBase(Sa->MeshFileName),GetFileBase(Sb->MeshFileName));
+   snprintf(Path,100,"%s/%s_%s.EEPTable",Dir,
+            std::filesystem::path(Sa->MeshFileName).stem().c_str(),
+            std::filesystem::path(Sb->MeshFileName).stem().c_str());
   return Path;
 }
 

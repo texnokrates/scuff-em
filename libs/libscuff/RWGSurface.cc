@@ -260,12 +260,13 @@ char *ParseMeshFile(char *MeshFileName, int MeshTag, char **MeshFileDir,
      return ParseMeshWithLibGmsh(FullPath.c_str(), MeshTag, VertexCoordinates, PanelVertexIndices);
    }
 
-  const char *p = GetFileExtension(MeshFileName);
-  if (p == nullptr)
-   return vstrdup("file %s: invalid extension", MeshFileName);
-  if (!StrCaseCmp(p, "msh"))
+  /* extension without the leading dot (the GetFileExtension contract) */
+  std::string Ext = std::filesystem::path(MeshFileName).extension().string();
+  if (!Ext.empty())
+   Ext.erase(0, 1);
+  if (!StrCaseCmp(Ext.c_str(), "msh"))
    return ParseGMSHFile(MeshFile, MeshFileName, MeshTag, VertexCoordinates, PanelVertexIndices);
-  if (!StrCaseCmp(p, "mphtxt"))
+  if (!StrCaseCmp(Ext.c_str(), "mphtxt"))
    return ParseComsolFile(MeshFile, MeshFileName, MeshTag, VertexCoordinates, PanelVertexIndices);
 
   fclose(Closer.Fp); // NOLINT(cppcoreguidelines-owning-memory) -- release handle before libgmsh opens path
