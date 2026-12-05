@@ -784,7 +784,7 @@ HMatrix *scuffSolver::GetRFFields(HMatrix *XMatrix, HMatrix *PFMatrix)
   if (G->Substrate)
    {
      double RhoMinMax[2], zMinMax[2];
-     GetRzMinMax(G, XMatrix, RhoMinMax, zMinMax);
+     GetRzMinMax(G.get(), XMatrix, RhoMinMax, zMinMax);
      bool PPIsOnly = false;
      bool RetainSingularTerms = false;
      G->Substrate->InitScalarGFInterpolator(Omega, RhoMinMax[0], RhoMinMax[1], zMinMax[0], zMinMax[1],
@@ -842,7 +842,7 @@ HMatrix *scuffSolver::GetRFFields(HMatrix *XMatrix, HMatrix *PFMatrix)
     
      double *XDest = (double *)XMatrix->GetColumnPointer(nx);
      cdouble DeltaPF[NPFC];
-     Get1BFMOIFields(G, ns, ne, Omega, XDest, DeltaPF, Order, Subtract);
+     Get1BFMOIFields(G.get(), ns, ne, Omega, XDest, DeltaPF, Order, Subtract);
 
      if (AllocateThreadBuffers)
       { cdouble *PF = (cdouble *)PFByThread[GetThreadNum()]->GetColumnPointer(nx);

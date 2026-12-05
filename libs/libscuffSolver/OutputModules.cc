@@ -30,6 +30,9 @@
 #include <math.h>
 #include <time.h>
 
+#include <filesystem>
+#include <string>
+
 #include <libhrutil.h>
 #include <libhmat.h>
 #include <libscuff.h>
@@ -65,7 +68,11 @@ bool scuffSolver::ReadyToPostprocess()
 void scuffSolver::PlotSurfaceCurrents(const char *FileBase)
 {
   if (!ReadyToPostprocess()) return;
-  if (!FileBase) FileBase=SolverName;
+  std::string DefaultBase;
+  if (!FileBase)
+   { DefaultBase=SolverName;
+     FileBase=DefaultBase.c_str();
+   }
   G->PlotSurfaceCurrents(KN.get(), OmegaSIE, FileBase);
 }
 
@@ -182,7 +189,8 @@ void scuffSolver::ProcessEPFile(char *EPFile, char *OutFileName)
   char FileNameBuffer[100];
   if (!OutFileName) 
    { OutFileName = FileNameBuffer;
-     snprintf(OutFileName,100,"%s.%s.fields",SolverName,GetFileBase(EPFile));
+     snprintf(OutFileName,100,"%s.%s.fields",SolverName.c_str(),
+              std::filesystem::path(EPFile).stem().c_str());
    }
   FILE *f=fopen(OutFileName,"w");
   if (!f) 
@@ -247,7 +255,7 @@ std::unique_ptr<HMatrix> RFFieldsMDF(void *UserData, HMatrix *XMatrix, const cha
 {
   scuffSolver *Solver      = (scuffSolver *)UserData;
 
-  RWGGeometry *G        = Solver->G;
+  RWGGeometry *G        = Solver->G.get();
   cdouble Omega         = G->StoredOmega;
 
   /***************************************************************/
@@ -353,7 +361,8 @@ std::unique_ptr<HMatrix> scuffSolver::ProcessFVMesh(char *FVMesh, char *TransFil
   char FileBaseBuffer[100];
   if (!OutFileBase) 
    { OutFileBase = FileBaseBuffer;
-     snprintf(OutFileBase,100,"%s.%s",SolverName,GetFileBase(FVMesh));
+     snprintf(OutFileBase,100,"%s.%s",SolverName.c_str(),
+              std::filesystem::path(FVMesh).stem().c_str());
     }
   auto Integrals = MakeMeshPlot(RFFieldsMDF, reinterpret_cast<void *>(this), FVMesh, TransFile, OutFileBase, PPOptions);
 

@@ -38,6 +38,7 @@
 #include <libscuffInternals.h>
 #include <libSGJC.h>
 
+#include <filesystem>
 #include <vector>
 #include <map>
 using namespace std;
@@ -305,7 +306,7 @@ std::unique_ptr<RWGPortList> ReadGDSIIPorts(RWGGeometry *G, const char *GDSIIFil
 
   // Write what we found to a `.ports` file
   char PortFileName[100];
-  snprintf(PortFileName,100,"/tmp/%s.ports.XXXXXX",GetFileBase(GDSIIFileName));
+  snprintf(PortFileName,100,"/tmp/%s.ports.XXXXXX",std::filesystem::path(GDSIIFileName).stem().c_str());
   FILE *f = (mkstemp(PortFileName)==-1) ? 0 : fopen(PortFileName,"w");
   if (!f) ErrExit("%s:%i: could not create temporary file %s",__FILE__,__LINE__,PortFileName);
   for(int nPort=1; nPort<=MaxPort; nPort++)
@@ -497,7 +498,7 @@ void scuffSolver::AssemblePortBFInteractionMatrix(cdouble Omega)
    {  
      HMatrix XMatrix(3,2,PortList->RMinMax);
      double RhoMinMax[2], zMinMax[2];
-     GetRzMinMax(G, &XMatrix, RhoMinMax, zMinMax);
+     GetRzMinMax(G.get(), &XMatrix, RhoMinMax, zMinMax);
      Log("  initializing ScalarGF interpolator for Rho range (%e,%e)",RhoMinMax[0],RhoMinMax[1]);
      bool PPIsOnly=true;
      bool Subtract=true;
@@ -554,7 +555,7 @@ void scuffSolver::AssemblePortBFInteractionMatrix(cdouble Omega)
       }
 
      cdouble ME;
-     GetMOIMatrixElement(G, nsLeft, neLeft, nsRight, neRight, Omega, &ME, Order);
+     GetMOIMatrixElement(G.get(), nsLeft, neLeft, nsRight, neRight, Omega, &ME, Order);
 
      if (AllocateThreadBuffers)
       PBFPIByThread[GetThreadNum()]->AddEntry(nBFPE, nPort, Weight*ME);

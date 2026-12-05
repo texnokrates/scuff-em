@@ -205,10 +205,10 @@ public:
     ////////////////////////////////////////////////////
     // internal data fields
     ////////////////////////////////////////////////////
-    char *SolverName;
+    std::string SolverName;
 
     // info on the geometry
-    RWGGeometry *G;
+    std::unique_ptr<RWGGeometry> G;
     std::unique_ptr<RWGPortList> PortList;
     int NumPorts;
 
@@ -236,20 +236,20 @@ public:
     // stuff to facilitate python-driven sessions by storing user-specified
     // data on a geometry for eventual lazy initialization
     ////////////////////////////////////////////////////
-    std::map<double, char *> SubstrateLayers;
-    char *SubstrateFile;
+    std::map<double, std::string> SubstrateLayers;
+    std::string SubstrateFile;
     bool SubstrateInitialized;
 
     std::vector<dVec> LatticeVectors;
-    char *Medium;
-    sVec MeshFiles, MeshLabels, MeshTransforms, Materials;
-    char *scuffgeoFile;
+    std::string Medium;
+    strVec MeshFiles, MeshLabels, MeshTransforms, Materials;
+    std::string scuffgeoFile;
 
     // PortTerminalVertices[2*nPort + Pol][3*nv+0, 3*nv+1, 3*nv+2] =
     //  = coordinates of vertex #nv on polygon defining #Pol terminal of #nPort
     //    (multiple distinct polygons separated by a single infinite coordinate)
     std::vector<dVec> PortTerminalVertices;
-    char *portFile;
+    std::string portFile;
     iVec GDSIIPortLayers;
 
  }; // class scuffSolver;

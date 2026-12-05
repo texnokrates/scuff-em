@@ -30,6 +30,10 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <filesystem>
+#include <memory>
+#include <string>
+
 #include <libhrutil.h>
 #include <libhmat.h>
 #include <libscuff.h>
@@ -51,8 +55,8 @@ namespace scuff {
 /* file plus a .ports file                                     */
 /***************************************************************/
 scuffSolver::scuffSolver(const char *Name)
-{ 
-  SolverName = strdup( Name ? Name : "pyscuff");
+{
+  SolverName = Name ? Name : "pyscuff";
   InitSolver();
 }
 
@@ -73,11 +77,7 @@ void scuffSolver::InitSolver()
   OmegaSIE       = CACHE_DIRTY;
   OmegaPBFI      = CACHE_DIRTY;
 
-  Medium         = nullptr;
-  SubstrateFile  = nullptr;
   SubstrateInitialized = false;
-  scuffgeoFile   = nullptr;
-  portFile       = nullptr;
 }
 
 /***************************************************************/
@@ -86,13 +86,10 @@ void scuffSolver::InitSolver()
 scuffSolver::~scuffSolver()
 {
   /* TBlockStorage / UBlocks / M / KN / PBFIMatrix / PPIMatrix /
-     PortList / CachedPortCurrents / CachedIF free automatically.
-     Mated surfaces share their block matrices, exactly as in the
-     geometry's FIBBI caches: only the Mate[ns]==-1 slots are owned
-     (TBlockStorage); TBlocks itself holds non-owning views.         */
-
-  if (G)            delete G;
-  if (SolverName)   free(SolverName);
+     PortList / CachedPortCurrents / CachedIF / G all free
+     automatically.  Mated surfaces share their block matrices, exactly
+     as in the geometry's FIBBI caches: only the Mate[ns]==-1 slots are
+     owned (TBlockStorage); TBlocks itself holds non-owning views.         */
 }
 
 /********************************************************************/
@@ -112,7 +109,7 @@ void scuffSolver::AddSubstrateLayer(double zInterface, cdouble Epsilon, cdouble 
    snprintf(Line,100,"%e CONST_EPS_%s\n",zInterface,z2s(Epsilon));
   else
    snprintf(Line,100,"%e CONST_EPS_%s_MU_%s\n",zInterface,z2s(Epsilon),z2s(Mu));
-  SubstrateLayers.insert(std::pair<double, char *>(-zInterface, strdup(Line)));
+  SubstrateLayers.emplace(-zInterface, Line);
 }
 
 void scuffSolver::AddGroundPlane(double zGP)
@@ -127,7 +124,7 @@ void scuffSolver::SetSubstrateThickness(double h)
 void scuffSolver::SetSubstrateFile(const char *_SubstrateFile)
 { 
   SubstrateInitialized=false;
-  SubstrateFile = strdup(_SubstrateFile);
+  SubstrateFile = _SubstrateFile;
 }
 
 void scuffSolver::InitSubstrate()
@@ -142,19 +139,15 @@ void scuffSolver::InitSubstrate()
      G->Substrate=nullptr;
    }
 
-  if (SubstrateFile)
-   { G->Substrate = new LayeredSubstrate(SubstrateFile);
-     free(SubstrateFile);
-     SubstrateFile=nullptr;
+  if (!SubstrateFile.empty())
+   { G->Substrate = new LayeredSubstrate(SubstrateFile.c_str()); // NOLINT(cppcoreguidelines-owning-memory) -- raw owning member of RWGGeometry, freed by ~RWGGeometry
+     SubstrateFile.clear();
    }
   else if (SubstrateLayers.size()>0)
-   { char *SubstrateDescription=nullptr;
-     for(std::map<double, char *>::iterator it = SubstrateLayers.begin(); it!=SubstrateLayers.end(); it++)
-      { SubstrateDescription=vstrappend(SubstrateDescription,"%s\n",it->second);
-        free(it->second);
-      }
-     G->Substrate = CreateLayeredSubstrate(SubstrateDescription);
-     free(SubstrateDescription);
+   { std::string SubstrateDescription;
+     for(const auto &Layer : SubstrateLayers)
+      SubstrateDescription += Layer.second + "\n";
+     G->Substrate = CreateLayeredSubstrate(SubstrateDescription.c_str());
      SubstrateLayers.clear();
    }
 }
@@ -169,11 +162,9 @@ void scuffSolver::SetGeometryFile(const char *_scuffgeoFile)
      return;
    }
   if (_scuffgeoFile==nullptr) ErrExit("%s:%i: internal error",__FILE__,__LINE__);
-  if (scuffgeoFile)
-   { Warn("overwriting existing geometry file %s with new file %s",scuffgeoFile,_scuffgeoFile);
-     free(scuffgeoFile);
-   }
-  scuffgeoFile = vstrdup(_scuffgeoFile);
+  if (!scuffgeoFile.empty())
+   Warn("overwriting existing geometry file %s with new file %s",scuffgeoFile.c_str(),_scuffgeoFile);
+  scuffgeoFile = _scuffgeoFile;
 }
 
 void scuffSolver::AddLatticeVector(dVec L)
@@ -188,10 +179,13 @@ void scuffSolver::AddLatticeVector(dVec L)
 }
 
 void scuffSolver::SetMediumMaterial(char *MediumMaterial)
-{ Medium=strdup(MediumMaterial); }
+{ Medium = MediumMaterial; }
 
 void scuffSolver::SetMediumPermittivity(double Epsilon)
-{ Medium=vstrdup("CONST_EPS_%g",Epsilon); }
+{ char Buffer[100];
+  snprintf(Buffer,sizeof(Buffer),"CONST_EPS_%g",Epsilon);
+  Medium = Buffer;
+}
 
 void scuffSolver::AddObject(const char *MeshFile, const char *Material, const char *Label, const char *Transformation)
 {
@@ -199,8 +193,8 @@ void scuffSolver::AddObject(const char *MeshFile, const char *Material, const ch
 
   if (G) 
    ErrMsg=vstrdup("can't add metal traces after geometry has been initialized");
-  else if (scuffgeoFile)
-   ErrMsg=vstrdup("can't add metal traces to existing geometry file %s",scuffgeoFile);
+  else if (!scuffgeoFile.empty())
+   ErrMsg=vstrdup("can't add metal traces to existing geometry file %s",scuffgeoFile.c_str());
 
   // check mesh
   if (!ErrMsg)
@@ -225,10 +219,10 @@ void scuffSolver::AddObject(const char *MeshFile, const char *Material, const ch
      return;
    }
 
-  MeshFiles.push_back(strdup(MeshFile));
-  Materials.push_back(Material ? strdup(Material) : nullptr);
-  MeshLabels.push_back(Label ? strdup(Label) : nullptr);
-  MeshTransforms.push_back( Transformation ? strdup(Transformation) : nullptr);
+  MeshFiles.push_back(MeshFile);
+  Materials.push_back(Material ? Material : "");
+  MeshLabels.push_back(Label ? Label : "");
+  MeshTransforms.push_back( Transformation ? Transformation : "");
 }
 
 void scuffSolver::AddMetalTraceMesh(const char *MeshFile, const char *Label, const char *Transformation)
@@ -240,11 +234,9 @@ void scuffSolver::SetGDSIIPortFile(const char *GDSIIPortFile, iVec Layers)
    { Warn("can't add port file after geometry has been initialized");
      return;
    }
-  if (portFile)
-   { Warn("Overriding existing port file %s",portFile);
-     free(portFile);
-   }
-  portFile=strdup(GDSIIPortFile);
+  if (!portFile.empty())
+   Warn("Overriding existing port file %s",portFile.c_str());
+  portFile=GDSIIPortFile;
   GDSIIPortLayers=iVec(Layers);
 }
 
@@ -262,15 +254,14 @@ void scuffSolver::SetPortFile(const char *_portFile)
      free(ErrMsg);
      return;
    }
-  if (portFile) free(portFile);
-  portFile = strdup(_portFile);
+  portFile = _portFile;
 }
 
 void scuffSolver::AddPort(const dVec PVertices, const dVec MVertices)
 { char *ErrMsg=nullptr;
   if (G)
    ErrMsg=vstrdup("can't add port after geometry has been initialized");
-  else if (portFile)
+  else if (!portFile.empty())
    ErrMsg=vstrdup("can't add port after calling SetPortFile()");
   if (ErrMsg)
    { Warn("AddPort: %s (ignoring)",ErrMsg);
@@ -317,18 +308,20 @@ void scuffSolver::InitGeometry()
   /*- to create the geometry                                     -*/
   /*--------------------------------------------------------------*/
   bool ownsGeoFile = false;
-  if (!scuffgeoFile)
-   { 
+  if (scuffgeoFile.empty())
+   {
      ownsGeoFile = true;
-     char buffer[100];
-     snprintf(buffer,100,".pyscuffgeo.XXXXXX");
-     scuffgeoFile=vstrdup(buffer);
-     FILE *f=fdopen( mkstemp(scuffgeoFile), "w");
-     if (!f) ErrExit("could not write file %s",scuffgeoFile);
-     
-     if (Medium)
-      { fprintf(f,"MEDIUM\n MATERIAL %s\nENDMEDIUM\n\n",Medium);
-        free(Medium);
+     char GeoFileBuffer[100];
+     snprintf(GeoFileBuffer,100,".pyscuffgeo.XXXXXX");
+     if ( mkstemp(GeoFileBuffer)==-1 )
+      ErrExit("could not create temporary .scuffgeo file");
+     scuffgeoFile=GeoFileBuffer;
+     FILE *f=fopen(scuffgeoFile.c_str(), "w"); // NOLINT(cppcoreguidelines-owning-memory) -- closed on all paths below
+     if (!f) ErrExit("could not write file %s",scuffgeoFile.c_str());
+
+     if (!Medium.empty())
+      { fprintf(f,"MEDIUM\n MATERIAL %s\nENDMEDIUM\n\n",Medium.c_str());
+        Medium.clear();
       }
 
      if (LatticeVectors.size()>0)
@@ -347,17 +340,16 @@ void scuffSolver::InitGeometry()
      if (MeshFiles.size() != MeshLabels.size())
       ErrExit("%s:%i: internal error",__FILE__,__LINE__);
      for(size_t n=0; n<MeshFiles.size(); n++)
-      { char Buffer[100], *Label = MeshLabels[n];
-        if (!Label)
-         { Label=Buffer; snprintf(Label,100,"%s_%lu",GetFileBase(MeshFiles[n]),n); }
-        fprintf(f,"OBJECT %s\n MESHFILE %s\n",Label,MeshFiles[n]);
-        if (Materials[n]) fprintf(f," MATERIAL %s\n",Materials[n]);
-        if (MeshTransforms[n]) fprintf(f," %s\n",MeshTransforms[n]);
+      { char Buffer[100];
+        std::string Label = MeshLabels[n];
+        if (Label.empty())
+         { snprintf(Buffer,100,"%s_%lu",std::filesystem::path(MeshFiles[n]).stem().c_str(),n);
+           Label=Buffer;
+         }
+        fprintf(f,"OBJECT %s\n MESHFILE %s\n",Label.c_str(),MeshFiles[n].c_str());
+        if (!Materials[n].empty()) fprintf(f," MATERIAL %s\n",Materials[n].c_str());
+        if (!MeshTransforms[n].empty()) fprintf(f," %s\n",MeshTransforms[n].c_str());
         fprintf(f,"ENDOBJECT\n");
-        free(MeshFiles[n]);
-        if (Materials[n]) free(Materials[n]);
-        if (MeshLabels[n]) free(MeshLabels[n]);
-        if (MeshTransforms[n]) free(MeshTransforms[n]);
       }
      MeshFiles.clear();
      Materials.clear();
@@ -366,20 +358,22 @@ void scuffSolver::InitGeometry()
      fclose(f);
    }
   RWGGeometry::UseHRWGFunctions=false;
-  G = new RWGGeometry(scuffgeoFile);
+  G = std::make_unique<RWGGeometry>(scuffgeoFile.c_str());
 
   /*--------------------------------------------------------------*/
   /*- write .ports file from user's specifications ---------------*/
   /*--------------------------------------------------------------*/
   bool ownsPortFile = false;
-  if (!portFile)
-   { 
+  if (portFile.empty())
+   {
      ownsPortFile = true;
-     char buffer[100];
-     snprintf(buffer,100,".pyscuffports.XXXXXX");
-     portFile=vstrdup(buffer);
-     FILE *f=fdopen( mkstemp(portFile), "w");
-     if (!f) ErrExit("could not write file %s",portFile);
+     char PortFileBuffer[100];
+     snprintf(PortFileBuffer,100,".pyscuffports.XXXXXX");
+     if ( mkstemp(PortFileBuffer)==-1 )
+      ErrExit("could not create temporary .ports file");
+     portFile=PortFileBuffer;
+     FILE *f=fopen(portFile.c_str(), "w"); // NOLINT(cppcoreguidelines-owning-memory) -- closed on all paths below
+     if (!f) ErrExit("could not write file %s",portFile.c_str());
 
      for(size_t nPort=0; nPort<PortTerminalVertices.size()/2; nPort++)
       { fprintf(f,"PORT");
@@ -395,9 +389,9 @@ void scuffSolver::InitGeometry()
      fclose(f);
      PortTerminalVertices.clear();
    }
-  if (!portFile) ErrExit("no ports specified");
-  PortList = (GDSIIPortLayers.size()>0 ? ReadGDSIIPorts(G, portFile, GDSIIPortLayers)
-                                       : ParsePortFile(G, portFile)
+  if (portFile.empty()) ErrExit("no ports specified");
+  PortList = (GDSIIPortLayers.size()>0 ? ReadGDSIIPorts(G.get(), portFile.c_str(), GDSIIPortLayers)
+                                       : ParsePortFile(G.get(), portFile.c_str())
              );
   NumPorts = PortList->Ports.size();
   //if (NumPorts==0) Warn("no ports found");
@@ -406,9 +400,9 @@ void scuffSolver::InitGeometry()
   /*--------------------------------------------------------------*/
   /*--------------------------------------------------------------*/
   InitSubstrate();
- 
-  if(ownsGeoFile && !CheckEnv("PYSCUFF_RETAIN_GEOFILE")) unlink(scuffgeoFile);
-  if(ownsPortFile) unlink(portFile);
+
+  if(ownsGeoFile && !CheckEnv("PYSCUFF_RETAIN_GEOFILE")) unlink(scuffgeoFile.c_str());
+  if(ownsPortFile) unlink(portFile.c_str());
 }
 
 /***************************************************************/
@@ -563,13 +557,13 @@ void scuffSolver::UpdateSystemMatrix(cdouble Omega)
      { if(NumPorts==0)
         G->AssembleBEMMatrixBlock(ns, ns, Omega, nullptr, TBlocks[ns]);
        else 
-        AssembleMOIMatrixBlock(G, ns, ns, Omega, TBlocks[ns]);
+        AssembleMOIMatrixBlock(G.get(), ns, ns, Omega, TBlocks[ns]);
      }
 
   // UBlocks recomputed if frequency has changed or surfaces were moved
   for(int nsa=0, nu=0; nsa<G->NumSurfaces; nsa++)
    for(int nsb=nsa+1; nsb<G->NumSurfaces; nsb++, nu++)
-    { if (FindEquivalentSurfacePair(G, nsa, nsb)!=-1)
+    { if (FindEquivalentSurfacePair(G.get(), nsa, nsb)!=-1)
        continue;
       if (Omega!=OmegaSIE || G->SurfaceMoved[nsa] || G->SurfaceMoved[nsb])
        { if (!UBlocks[nu])
@@ -577,7 +571,7 @@ void scuffSolver::UpdateSystemMatrix(cdouble Omega)
          if(NumPorts==0)
           G->AssembleBEMMatrixBlock(nsa, nsb, Omega, nullptr, UBlocks[nu].get());
          else
-          AssembleMOIMatrixBlock(G, nsa, nsb, Omega, UBlocks[nu].get());
+          AssembleMOIMatrixBlock(G.get(), nsa, nsb, Omega, UBlocks[nu].get());
        }
     }
 
@@ -589,7 +583,7 @@ void scuffSolver::UpdateSystemMatrix(cdouble Omega)
       { 
         int OffsetB = G->BFIndexOffset[nsb];
         bool Flipped=false;
-        int nuEquivalent=FindEquivalentSurfacePair(G, nsa, nsb, &Flipped);
+        int nuEquivalent=FindEquivalentSurfacePair(G.get(), nsa, nsb, &Flipped);
         HMatrix *UBlock = UBlocks[(nuEquivalent==-1 ? nu : nuEquivalent)].get();
         int RowOffset = Flipped ? OffsetB : OffsetA;
         int ColOffset = Flipped ? OffsetA : OffsetB;
@@ -615,7 +609,7 @@ void scuffSolver::AssembleSystemMatrix(double Omega)
   // update interpolator
   if (G->Substrate)
    { double RhoMinMax[2];
-     GetRhoMinMax(G, RhoMinMax);
+     GetRhoMinMax(G.get(), RhoMinMax);
      bool PPIsOnly = true;
      bool Subtract = true;
      bool RetainSingularTerms = false;
@@ -627,7 +621,7 @@ void scuffSolver::AssembleSystemMatrix(double Omega)
   if (!TBlocks.empty())
    UpdateSystemMatrix(Omega);
   else if (NumPorts!=0)
-   AssembleMOIMatrix(G, Omega, M.get());
+   AssembleMOIMatrix(G.get(), Omega, M.get());
   else 
    G->AssembleBEMMatrix(Omega, *M);
 
@@ -712,7 +706,7 @@ void scuffSolver::PlotGeometry(const char *PPFormat, ...)
   /***************************************************************/
   char PPFileName[1000];
   if (!PPFormat)
-   snprintf(PPFileName,1000,"%s.pp",SolverName);
+   snprintf(PPFileName,1000,"%s.pp",SolverName.c_str());
   else
    { va_list ap;
      va_start(ap,PPFormat);
@@ -730,7 +724,7 @@ void scuffSolver::PlotGeometry(const char *PPFormat, ...)
   /***************************************************************/
   /* plot geometry ***********************************************/
   /***************************************************************/
-  G->WritePPMesh(PPFileName,SolverName);
+  G->WritePPMesh(PPFileName,SolverName.c_str());
   
   /***************************************************************/
   /* plot ports **************************************************/
