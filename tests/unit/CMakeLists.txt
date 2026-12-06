@@ -35,6 +35,9 @@ target_include_directories(scuff-beyn-tests PRIVATE
 )
 target_link_libraries(scuff-beyn-tests PRIVATE scuff scuff_common)
 
+add_executable(scuff-bem-complex-omega-tests BEMComplexOmegaTest.cc)
+target_link_libraries(scuff-bem-complex-omega-tests PRIVATE scuff scuff_common)
+
 # The geometry tests need real geometry and mesh files at run time; they
 # are copied into the build tree so the test does not depend on the
 # caller's working directory.
@@ -49,6 +52,18 @@ foreach(_file "${PROJECT_SOURCE_DIR}/tests/Mie/LossySphere_327.scuffgeo"
               "${CMAKE_CURRENT_SOURCE_DIR}/Octahedron.msh")
   get_filename_component(_name "${_file}" NAME)
   configure_file("${_file}" "${GEOMETRY_TEST_DIR}/${_name}" COPYONLY)
+endforeach()
+
+# The complex-omega test needs its own .scuffgeo files and the meshes
+# they reference.
+set(BEM_COMPLEX_OMEGA_TEST_DIR "${CMAKE_CURRENT_BINARY_DIR}/BEMComplexOmegaTestData")
+file(MAKE_DIRECTORY "${BEM_COMPLEX_OMEGA_TEST_DIR}")
+foreach(_file "${CMAKE_CURRENT_SOURCE_DIR}/CROctahedron.scuffgeo"
+              "${CMAKE_CURRENT_SOURCE_DIR}/CRDrudeSphere.scuffgeo"
+              "${CMAKE_CURRENT_SOURCE_DIR}/Octahedron.msh"
+              "${PROJECT_SOURCE_DIR}/tests/Mie/Sphere_327.msh")
+  get_filename_component(_name "${_file}" NAME)
+  configure_file("${_file}" "${BEM_COMPLEX_OMEGA_TEST_DIR}/${_name}" COPYONLY)
 endforeach()
 
 if(BUILD_TESTING)
@@ -73,4 +88,9 @@ if(BUILD_TESTING)
 
   add_test(NAME Beyn COMMAND scuff-beyn-tests)
   set_tests_properties(Beyn PROPERTIES TIMEOUT 120)
+
+  add_test(NAME BEMComplexOmega COMMAND scuff-bem-complex-omega-tests)
+  set_tests_properties(BEMComplexOmega PROPERTIES
+    WORKING_DIRECTORY "${BEM_COMPLEX_OMEGA_TEST_DIR}"
+    TIMEOUT 1800)
 endif()

@@ -1,0 +1,16 @@
+# Geometry for the complex-frequency holomorphicity unit test
+# (BEMComplexOmegaTest.cc).  The coarse octahedron mesh keeps the
+# Taylor-Duffy singular panel-pair loop fast; with only 8 panels every
+# panel pair shares a vertex or edge, so the assembly exercises the
+# singular quadrature heavily.
+#
+# The material has Im(eps*mu) > 0 at the test frequency
+# Omega=(1.0, -0.2) (fourth quadrant of the complex omega plane) and
+# indeed at ALL frequencies, so csqrt2() stays on the principal-sqrt
+# branch (no sign flip).  See CRDrudeSphere.scuffgeo for the flipped
+# branch.
+
+OBJECT CROctahedron
+	MESHFILE Octahedron.msh
+	MATERIAL CONST_EPS_4+1i
+ENDOBJECT
