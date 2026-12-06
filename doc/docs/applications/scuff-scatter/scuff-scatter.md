@@ -127,6 +127,12 @@ available options without commentary.
 
 
 ````bash
+--mdStrength Mx My Mz
+--mdLocation xx yy zz
+````
+
+
+````bash
 --gbDirection nx ny nz
 --gbPolarization Ex Ey Ez
 --gbCenter Cx Cy Cz
