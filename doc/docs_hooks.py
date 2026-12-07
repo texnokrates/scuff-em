@@ -33,7 +33,9 @@ def on_config(config, **kwargs):
         branch = _git("rev-parse", "--abbrev-ref", "HEAD")
         commit = full[:7]
         date = _git("show", "-s", "--format=%cI", "HEAD")
-        dirty = bool(_git("status", "--porcelain"))
+        # Untracked files (session state, build leftovers) must not mark
+        # the documentation dirty; only modifications to tracked sources do.
+        dirty = bool(_git("status", "--porcelain", "--untracked-files=no"))
         commit_url = None
         if config.repo_url:
             commit_url = config.repo_url.rstrip("/") + "/commit/" + full
