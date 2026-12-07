@@ -405,9 +405,9 @@ distinguishable from the dipole structure of the $\ell=1$ mode.
 <a name="CommandLineReference"></a>
 ## 3. <span class="SC">scuff-spectrum</span> command-line reference
 
-[SphericalDielectricCavity]:   /applications/scuff-spectrum/scuff-spectrum/#SphericalDielectricCavity
-[BeynMethod]:                  /applications/scuff-spectrum/scuff-spectrum/#BeynMethod
-[PMCHWTSystem]:                ../../forDevelopers/Implementation.md/#PMCHWTSystem
-[scuffScatterOptions]:         /applications/scuff-scatter/scuff-scatter.md/#Options
+[SphericalDielectricCavity]:   /applications/scuff-spectrum/scuff-spectrum.md#SphericalDielectricCavity
+[BeynMethod]:                  /applications/scuff-spectrum/scuff-spectrum.md#BeynMethod
+[PMCHWTSystem]:                ../../forDevelopers/Implementation.md#PMCHWTSystem
+[scuffScatterOptions]:         /applications/scuff-scatter/scuff-scatter.md#Options
 
 {!Links.md!}

@@ -1,62 +1,93 @@
+# SCUFF-EM web documentation, built with MkDocs + Material for MkDocs.
+#
+#   cd doc && python3 -m mkdocs serve          # live preview
+#   cmake --build build --target webdocs       # production build
+#
+# ("python3 -m" is required so that the local markdown extensions
+# (scuff_mathfix, scuff_wikilinks), which live in this directory, are
+# importable.)
+#
+# The markdown sources in docs/ are shared with the Doxygen-based API
+# documentation (see cmake/ScuffDocs.cmake and doc/doxygen/md-filter.py);
+# keep the syntax to constructs understood by both builds.
+#
+# This site is fully self-contained: no Google Analytics, Disqus, Google
+# Fonts, or any other third-party service.  MathJax is self-hosted under
+# docs/javascripts/mathjax/.
+
 site_name: SCUFF-EM documentation
 site_author: Homer Reid
-site_url: http://homerreid.github.io/scuff-em-documentation
+site_description: Documentation for the SCUFF-EM boundary-element code.
+site_url: https://scuff-em.necada.org/
 
-repo_name: scuff-em
-repo_url: https://github.com/homerreid/scuff-em/
+repo_name: texnokrates/scuff-em
+repo_url: https://github.com/texnokrates/scuff-em
+edit_uri: edit/oc/doc/docs/
+
+copyright: SCUFF-EM was written by Homer Reid; this documentation covers the fork maintained at <a href="https://github.com/texnokrates/scuff-em">texnokrates/scuff-em</a>.
 
 theme:
-     name:        'material'
-     custom_dir:  'scuff-em-material-theme'
-     language:    'en'
-     logo:        'reference/scuffEMLogo.png'
-     palette:
-       primary:   'indigo'
-       accent:    'indigo'
-     font:
-       text:      'Noto Sans'
-       accent:    'Source Code Pro'
-     feature:
-       tabs:       true
+  name: material
+  language: en
+  logo: reference/scuffEMLogo.png
+  palette:
+    primary: indigo
+    accent: indigo
+  font: false # system fonts; no requests to fonts.googleapis.com
+  features:
+    - navigation.tabs
+    - navigation.top
 
 markdown_extensions:
-    - codehilite:
-    - wikilinks
-    - toc:
-        title: Table of Contents
-#        FirstH1: true
-    - attr_list
-    - mkdcomments
-    - mdx_math:
-        enable_dollar_delimiter: True
-#    - pymdownx.highlight:
-    - pymdownx.inlinehilite:
-    - pymdownx.superfences:
-#    - pymdownx.tasklist
-    - markdown_include.include:
-        base_path: docs
+  - toc:
+      title: Table of Contents
+  - attr_list
+  - codehilite
+  - pymdownx.inlinehilite
+  - pymdownx.superfences
+  - pymdownx.arithmatex:
+      generic: true
+  - markdown_include.include:
+      base_path: docs
+  - scuff_mathfix
+  - scuff_wikilinks
 
 extra_javascript:
-#    - 'https://cdn.mathjax.org/mathjax/latest/MathJax.js?config=TeX-AMS_HTML'
-    - 'javascripts/MathJax.js?config=TeX-AMS_HTML'
-    - 'javascripts/mathjaxhelper.js'
+  - javascripts/mathjaxconfig.js
+  - javascripts/mathjax/tex-svg.js
 
 extra_css:
-    - css/scuff-em.css
+  - css/scuff-em.css
 
-extra:
-    disqus: 'homerreid-github-io-scuff-em-documentation.disqus.com'
+# Links.md-style link definitions use paths relative to the docs root
+# (/applications/...md); this makes MkDocs resolve and rewrite them,
+# including anchors emitted by the scuff_wikilinks extension.
+validation:
+  links:
+    absolute_links: relative_to_docs
 
-google_analytics:
-    - 'UA-119340518-1'
-    - 'auto'
+# Helper files included into pages via {!...!} directives; not pages.
+not_in_nav: |
+  Links.md
+  LaTeXCommands.md
+  CodeFileLinks.md
 
-pages:
+# LaTeX build artifacts inside docs/tex; the rendered PDFs stay shipped.
+exclude_docs: |
+  tex/**/*.aux
+  tex/**/*.log
+  tex/**/*.out
+  tex/**/*.toc
+  tex/**/*.fls
+  tex/**/*.fdb_latexmk
+  tex/**/*.synctex.gz
+
+nav:
 
 - 'index.md'
 
 - Examples:
-    - 'SCUFF-EM tutorial examples':               'examples/index.md'
+    - 'SCUFF-EM tutorial examples':               'examples/examples.md'
     - 'Mie scattering':                           'examples/MieScattering/MieScattering.md'
     - 'Electrostatics of a spherical dielectric shell':   'examples/DielectricShell/DielectricShell.md'
     - 'Spatially-resolved study of plane-wave transmission through an infinite-area thin dielectric film':   'examples/ThinFilm/ThinFilm.md'
@@ -75,6 +106,7 @@ pages:
     - 'Implicit handling of multilayer dielectric substrates': 'examples/ImplicitSubstrate/ImplicitSubstrate.md'
     - 'Finite-size effects in stripline capacitors': 'examples/pythonCapacitance/pythonCapacitance.md'
     - 'Electrostatic fields of an electrode array': 'examples/PaulTrap/PaulTrap.md'
+    - 'Double-dipole detection of unexploded ordnance in weakly conductive soil': 'examples/UnexplodedOrdnance/UnexplodedOrdnance.md'
     - 'Z-parameters and directivity of Yagi-Uda antennas': 'examples/YagiUdaAntennas/YagiUdaAntennas.md'
     - 'Input impedance, mutual coupling, and radiated fields of microstrip RF devices': 'examples/MicrostripDevices/MicrostripDevices.md'
 

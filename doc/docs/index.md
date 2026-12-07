@@ -25,7 +25,7 @@
 ### RF device modeling
 
 * [S-parameters, directivity, and radiated field patterns of Yagi-Uda antennas](examples/YagiUdaAntennas/YagiUdaAntennas.md)
-* [Input impedance, mutual coupling, and radiated fields of microstrip RF devices](/examples/MicrostripDevices/MicrostripDevices)
+* [Input impedance, mutual coupling, and radiated fields of microstrip RF devices](/examples/MicrostripDevices/MicrostripDevices.md)
 
 ### Fluctuation-induced phenomena
 

@@ -79,6 +79,7 @@ message(STATUS "  Install examples:  ${SCUFF_INSTALL_EXAMPLES}")
 message(STATUS "  Install tests:     ${SCUFF_INSTALL_TESTS}")
 message(STATUS "  Doxygen docs:      ${SCUFF_BUILD_DOCS}")
 message(STATUS "  LaTeX memos:       ${SCUFF_BUILD_MEMOS}")
+message(STATUS "  MkDocs webdocs:    ${SCUFF_BUILD_WEBDOCS}")
 message(STATUS "")
 
 # ---------------------------------------------------------------------------

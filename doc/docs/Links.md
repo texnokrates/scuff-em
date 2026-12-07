@@ -3,8 +3,8 @@
 [CoreLibrary]:             	/API/libscuff.md
 [libscuff]:             	/API/libscuff.md
 [MainFlowAPI]:             	/API/MainFlow.md
-[IncFieldsAPI]:             	/API/IncFieldsAPI.md
-[AncillaryAPI]:             	/API/Ancillary.md
+[IncFieldsAPI]:             	/API/MainFlow.md
+[AncillaryAPI]:             	/API/UtilityAPI.md
 [UtilityAPI]:             	/API/UtilityAPI.md
 [MatrixVectorAPI]:             	/API/UtilityAPI.md#MatrixVector
 
@@ -47,7 +47,7 @@
 [SiO2Spheres]:        		/examples/SiO2Spheres/SiO2Spheres.md
 [TipSubstrate]:       		/examples/TipSubstrate/TipSubstrate.md
 
-[scuffEMLogo]:			/img/scuffEMLogo.png
+[scuffEMLogo]:			/reference/scuffEMLogo.png
 
 [scuffEMGeometries]:		/reference/Geometries.md
 [ExtendedGeometries]:		/reference/Geometries.md#Extended
@@ -74,9 +74,19 @@
 [EmigPaper]:			http://journals.aps.org/prl/abstract/10.1103/PhysRevLett.99.170403
 [gnuplot]:			https://www.gnuplot.info
 [GNUPLOT]:			https://www.gnuplot.info
-[GitHub]:                       https://github.com/HomerReid/scuff-em/
+[GitHub]:                       https://github.com/texnokrates/scuff-em/
 [GNUGPL]:                       http://en.wikipedia.org/wiki/GNU_General_Public_License
-[GMSH]:				http://www.geuz.org/gmsh
+[GMSH]:				https://gmsh.info
 [COMSOL]:			http://www.comsol.com
 [FSCCasimirPaper]:              http://dx.doi.org/10.1103/PhysRevA.88.022514
 [FSCNEQPaper]:                  http://dx.doi.org/10.1103/PhysRevB.88.054305
+
+[Bash]:                         https://www.gnu.org/software/bash
+[GDB]:                          https://www.sourceware.org/gdb
+[Julia]:                        https://julialang.org
+[Mathematica]:                  https://www.wolfram.com/mathematica
+[Python]:                       https://www.python.org
+[SciPy]:                        https://scipy.org
+
+[libMatProp]:                   https://github.com/texnokrates/scuff-em/tree/oc/libs/libMatProp
+[scuff-em]:                     https://github.com/texnokrates/scuff-em

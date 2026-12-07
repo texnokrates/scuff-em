@@ -1,116 +1,76 @@
 # Notes on SCUFF-EM documentation system
 
-## Homer Reid 20150603
+The SCUFF-EM documentation consists of a bunch of individual files written
+in plain-text format, which are interpreted as 'markdown' language to
+produce HTML syntax for the web-based documentation. To contribute to the
+documentation you do not need to know anything about markdown or HTML:
+just edit the plain-text files under `docs/` and rebuild (below).
 
-The SCUFF-EM documentation consists of a bunch of
-individual files written in plain-text format,
-which are eventually interpreted as 'markdown'
-language to produce HTML syntax for the 
-web-based documentation.
+There are two documentation builds, both driven by CMake and consuming the
+same markdown sources in `doc/docs/`:
 
-However, to contribute to the documentation you
-do not need to know anything about markdown or 
-HTML or anything! In general you can just edit
-the plain-text files, and your changes will
-be reflected on the web-based documentation
-after the documentation build process has been
-run.
+- **Web documentation** (target `webdocs`): the material-themed MkDocs site
+  published at https://scuff-em.necada.org -- the successor of the original
+  homerreid.github.io/scuff-em-documentation site.
+- **API documentation** (target `docs`): Doxygen-generated HTML combining
+  the API reference extracted from the library headers with the markdown
+  documentation tree.
+- **Technical memos** (target `memos`): the 21 LaTeX memos in
+  `doc/docs/tex`, rebuilt in place via latexmk (rendered PDFs are tracked
+  in git and shipped in both HTML outputs).
 
-On the other hand, if you wish to build your own
-local version of the documentation and view it 
-on your own machine, this is easy to do, by 
-following these steps:
+## Building the web documentation (MkDocs)
 
-**(a)** * One-time only setup operations: *
+One-time setup (Debian package names; on other systems, the equivalent
+pip packages are `mkdocs-material` and `markdown-include`):
 
-````bash
-% sudo pip install mkdocs
-% sudo pip install --upgrade pyinotify
-% git clone https://github.com/mitya57/python-markdown-math.git
-% cd python-markdown-math 
-% python setup.py build
-% sudo python setup.py install
-````
-
-**(b)** *To launch the local documentation server:*
-
-(from the top-level SCUFF-EM repository)
-
-````bash
-% cd doc
-% mkdocs serve
-````bash
-
-**(c)** Then launch your favorite web browser and
-navigate to the following URL:
- http://127.0.0.1:8000
-
-## Other notes
-
-* I couldn't figure out how to get small-caps text
-in markdown, so I developed a kluge, described in 
-`scuff-em-mkdocs-theme/css/theme_extra.css.`
-
-* To get inline math working, I needed to install
-
-  1. Install python-markdown-math:
-
-````bash
- % git clone https://github.com/mitya57/python-markdown-math.git
- % cd python-markdown-math 
- % python setup.py build
- % sudo python setup.py install
-````
-
- % git clone https://github.com/mitya57/python-markdown-math.git
-
-  2. Add this line to doc/mkdocs.yml
-
-extra_javascript: ['https://cdn.mathjax.org/mathjax/latest/MathJax.js?config=TeX-AMS_HTML','mathjaxhelper.js']
-
-  3. Copy the following files from the python-markdown-math package to `doc/docs:`
-    -- `setup.py`
-    -- `mdx_math.py`
-
-  4. Create the file `doc/docs/mathjaxhelper.js` with the following content:
-
-````
-MathJax.Hub.Config({
-  config: ["MMLorHTML.js"],
-  jax: ["input/TeX", "output/HTML-CSS", "output/NativeMML"],
-  extensions: ["MathMenu.js", "MathZoom.js"]
-});
-````
-
-* The mkdocs system puts the file hierarchy it builds in 
-the subdirectory doc/site off the top-level scuff-em 
-folder. The files in this directory are considered the
-results of a build operation and thus are not included
-among the version-controlled files in the scuff-em git
-repository.
-
-However, there is a *separate* git repository, rooted in
-doc/site, in which the built files *are* version controlled.
-This repository corresponds to the GitHub repository
-homerreid/scuff-em-documentation, which is a *separate
-repository* from the main scuff-em repository 
-(homerreid/scuff-em). 
-
-The reason for this is that the "GitHub Pages" service
-wants a git repository for which (a) the root directory 
-is the root directory of the documentation tree, and 
-(b) the repository is committed to the special branch
-"gh-pages." I don't want items (a) or (b) to be true 
-for the main scuff-em repository, so it's easier to
-have a separate repository for documentation alone.
-
-## Building the documentation with CMake (2026-11)
-
-The documentation is now built by the CMake build system (see
-`cmake/ScuffDocs.cmake` and the Doxygen page
-`Building the documentation` in the generated HTML output):
-
+```bash
+% sudo apt install mkdocs mkdocs-material python3-markdown-include
 ```
+
+Build and serve locally:
+
+```bash
+% cd doc
+% python3 -m mkdocs serve     # live preview at http://127.0.0.1:8000
+```
+
+or via CMake, which builds the site into `build/doc/site/`:
+
+```bash
+% cmake -B build && cmake --build build --target webdocs
+```
+
+Deploy by uploading the contents of `build/doc/site/` (e.g. via rsync) to
+the web server hosting https://scuff-em.necada.org. The site is fully
+self-contained: no Google Analytics, Disqus, Google Fonts, or other
+third-party services; MathJax is self-hosted under
+`doc/docs/javascripts/mathjax/` (Apache-2.0, see the LICENSE file there).
+
+Note the `python3 -m` invocation: the local markdown extensions
+`scuff_mathfix.py` and `scuff_wikilinks.py` live in `doc/` and are found
+via the module path that `-m` provides. The `mkdocs.yml` config controls
+the site; page navigation is defined in its `nav:` section.
+
+Non-obvious mechanics:
+
+- Most pages begin (conceptually) with the `{!Links.md!}` include, which
+  defines the wiki-style link labels used throughout: `[text][label]`
+  reference links and Homer Reid's `[[label]]` notation. The `[[label]]`
+  form is converted by the `scuff_wikilinks` extension, which resolves
+  labels case-insensitively against those definitions; undefined labels
+  render as plain text. Internal definitions use paths relative to the
+  docs root (`/applications/...md`); MkDocs rewrites them to page URLs
+  because `validation.links.absolute_links: relative_to_docs` is set.
+- Display math uses `$$...$$`, converted by the `scuff_mathfix`
+  preprocessor (multi-line `$$` blocks inside mixed paragraphs are beyond
+  what pymdownx.arithmatex handles); inline `$...$` math is converted by
+  pymdownx.arithmatex at build time. Rendering at runtime is done by
+  self-hosted MathJax 3 (`tex-svg.js`, no external font files needed).
+
+## Building the API documentation and memos (CMake)
+
+```bash
 % cmake -B build && cmake --build build --target docs
 ```
 
@@ -119,17 +79,27 @@ from the library headers together with the markdown pages in
 `doc/docs` -- in `build/doc/html/index.html`, with the technical-memo
 PDFs copied alongside under `build/doc/html/tex/`. The
 
-```
+```bash
 % cmake --build build --target memos
 ```
 
 target rebuilds the LaTeX memos in `doc/docs/tex` in place via
 latexmk. Both targets are enabled automatically when Doxygen and
-latexmk are found; the `SCUFF_BUILD_DOCS` and `SCUFF_BUILD_MEMOS`
-CMake options control them explicitly.
+latexmk are found; the `SCUFF_BUILD_DOCS`, `SCUFF_BUILD_MEMOS` and
+`SCUFF_BUILD_WEBDOCS` CMake options control them explicitly.
 
-The markdown sources in `doc/docs` are shared between this Doxygen
-build and the historical mkdocs-based web documentation: the small
-input filter `doc/doxygen/md-filter.py` translates the few
-mkdocs-specific constructs (wikilinks, `{!...!}` include directives)
-when Doxygen processes the files.
+The markdown sources in `doc/docs` are shared between the Doxygen
+build and the MkDocs web documentation: the small input filter
+`doc/doxygen/md-filter.py` translates the few mkdocs-specific
+constructs (wikilinks, `{!...!}` include directives) when Doxygen
+processes the files.
+
+## Historical notes (original 2015 mkdocs setup)
+
+The original web site (homerreid.github.io/scuff-em-documentation) was
+built with mkdocs 0.x and a vendored copy of the old "material" theme,
+which the repository carried under `doc/scuff-em-mkdocs-theme/`; it was
+rendered by a separate `gh-pages`-style repository
+(homerreid/scuff-em-documentation) because GitHub Pages requires the
+built files at the repository root. That setup is obsolete: this fork
+builds the site directly with current MkDocs as described above.

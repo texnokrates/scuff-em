@@ -93,3 +93,6 @@ Thumbs.db
 *.synctex.gz
 *.run.xml
 *.bcf
+
+# Python bytecode from the local MkDocs markdown extensions #
+__pycache__/
