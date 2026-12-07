@@ -7,14 +7,9 @@ SCUFF-EM stands for
  Surface-CUrrent-Field Formulation of ElectroMagnetism
 
 For documentation and further information on SCUFF-EM, and to
-download binary and source packages, visit the SCUFF-EM homepage:
+download binary and source packages, visit the homepage of this fork:
 
-http://homerreid.github.io/scuff-em-documentation
-
-There is also an earlier version of the SCUFF-EM
-website here:
-
-http://www.homerreid.com/scuff-em
+https://scuff-em.necada.org
 
 The SCUFF-EM distribution includes the following components:
 

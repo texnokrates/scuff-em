@@ -1,5 +1,5 @@
-SCUFF-EM
-========
+SCUFF-EM - a modernised, maintained fork
+========================================
 
 A comprehensive and full-featured computational physics suite for
 boundary-element analysis of electromagnetic scattering,
@@ -13,7 +13,22 @@ SCUFF-EM stands for
  Surface-CUrrent-Field Formulation of ElectroMagnetism
 
 For documentation and further information on SCUFF-EM visit the
-[SCUFF-EM documentation homepage](http://homerreid.github.io/scuff-em-documentation).
+[SCUFF-EM documentation homepage](https://scuff-em.necada.org).
+
+SCUFF-EM was originally written by Homer Reid, but 
+[the upstream repository](https://github.com/HomerReid/scuff-em)
+has been unmaintained since 2018.
+
+This is a fork developed and maintained by Marek Nečada, with
+refactored core libraries and many bugs and functional gaps fixed
+compared to the original version.
+
+The source code is available at the following mirrors:
+
+- https://github.com/texnokrates/scuff-em
+- https://codeberg.org/QPMS/scuff-em
+- https://version.aalto.fi/gitlab/qpms/scuff-em
+
 
 Building
 --------
@@ -23,7 +38,7 @@ compiler, and BLAS/LAPACK are required. HDF5, GSL, readline, DCUTRI,
 and libGDSII are detected automatically when available.
 
 ```bash
-git clone https://github.com/HomerReid/scuff-em.git
+git clone https://github.com/texnokrates/scuff-em.git
 cd scuff-em
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
