@@ -12,8 +12,8 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 |---|---|
 | **Fixed in our fork** | #250/#184 (GMSH MSH v4), #246 (`scuff-integrate` `.SRFlux` `DataColumn 0`), #245 (`--TransFile` in `scuff-scatter` & `scuff-ldos`), #217 (`LATTICE` in `scuff-neq` + periodic `libscuff`/`libTriInt` fixes), #231 (`scuff-rf` `--FVMesh`), #190 (`scuff-rf` port files), #237/#229/#180 (`scuff-integrate` `.SIFlux` integration), #47 (LU-factorized `HMatrix` HDF5 round trip), #234 (`scuff-rf` NULL `FILE*` on unwritable output paths), #218 (1D Ewald `EOpt` overflow for fine 1D periodic fibers), #155 (`scuff-neq` `--DSIPoints`/`--DSIMesh` dispatch + unchecked file opens), #232 (EMTPFT/MomentPFT extinction with multiple incident fields), #115 (`scuff-neq` `--PlotFlux` with `--EMTPFT`), #54 (CRLF input files), #98 (magnetic-dipole point sources in `scuff-scatter`) |
 | **Partially addressed in our fork** | #22 (PFT unit tests), #18 (const-correctness), #141 (`scuff-tmatrix` factor/units) |
-| **Reproduced / Confirmed still present** | #117, #236/#211/#145 |
 | **Reproduced / Confirmed still present** | #117 |
+| **Partially addressed in our fork** (also see next table row) | #236/#211/#145 — `scuff-rf` substrate support landed 2026-12-06; `scuff-ldos`/`scuff-scatter` halves still open |
 | **Not yet tested (nontrivial / needs full repro)** | #247, #243, #208, #171, #144, #139, #130, #120, #96, #82, #64, #58, #57, #29, #24 |
 | **Open functionality gaps** | #173, #143, #44/#38 |
 
