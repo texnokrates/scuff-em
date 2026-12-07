@@ -7,6 +7,7 @@ Shared cross-session engineering notes for SCUFF-EM. Read the relevant note(s) b
 - [`build-and-repo-architecture-2026-12-02.md`](build-and-repo-architecture-2026-12-02.md) — Current snapshot of the CMake build system, options, dependencies, CI jobs (`.github/workflows/cmake.yml`), CTest unit/integration suites, and mesh-reading/visualization architecture. **Start here for general orientation.**
 - [`msh4-and-libgmsh-assessment-2026-12-02.md`](msh4-and-libgmsh-assessment-2026-12-02.md) — Native GMSH MSH v4 (4.0/4.1/4.2 ASCII & binary) reader implementation, `libgmsh` linking feasibility/footprint/ABI/singleton evaluation, optional `SCUFF_WITH_GMSH` C-API backend architecture, and future runtime mesh-generation roadmap.
 - [`clang-tidy-ci-fix-2026-11-08.md`](clang-tidy-ci-fix-2026-11-08.md) — `.clang-tidy` changed-lines ratchet setup, `.github/scripts/filter-diff-to-db.py`, clang-tidy 18 vs 22 differences, and local reproduction without root.
+- [`webdocs-mkdocs-2026-12-07.md`](webdocs-mkdocs-2026-12-07.md) — MkDocs web-documentation rebuild (target `webdocs`, material 9, self-hosted MathJax 3, local `scuff_wikilinks`/`scuff_mathfix` extensions, no GA/Disqus/CDN) for hosting at https://scuff-em.necada.org.
 - [`documentation-2026-11-01.md`](documentation-2026-11-01.md) — LaTeX technical memos (`doc/docs/tex/`, CMake target `memos`) and Doxygen build (`doc/Doxyfile.in`, target `docs`).
 
 ## Integrations & Bug-Fix Notes

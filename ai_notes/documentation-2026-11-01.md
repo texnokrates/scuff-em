@@ -101,7 +101,10 @@ All 21 memos build with `latexmk -pdf`; freshly rendered PDFs are committed
 ## Remaining work / notes
 
 - The wiki-style `doc/README.md` now documents the CMake doc build; the
-  historical mkdocs workflow notes remain at the top.
+  historical mkdocs workflow notes remain at the top. (2026-12-07: the
+  MkDocs web build was rebuilt on modern tooling — see
+  `webdocs-mkdocs-2026-12-07.md`; doc/README.md was rewritten
+  accordingly.)
 - Doxygen warning log is worth an occasional skim; duplicate md section
   labels (15) could be uniquified someday.
 - doc/docs/tex is the REAL directory; top-level `tex` is a symlink to it
