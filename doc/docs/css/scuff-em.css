@@ -169,3 +169,45 @@ ol.TOC {
  border-image-outset: 0 0 0 0;
  border-image-repeat: stretch stretch;
 }
+
+/*
+ * Git version badge in the header (scuff-git-info), rendered by
+ * theme_overrides/partials/header.html from config.extra.scuff_git
+ * (docs_hooks.py).  Adapts to the primary header colors via
+ * currentColor; hidden on narrow screens like the repo widget.
+ */
+.scuff-git-info {
+  display: flex;
+  align-items: center;
+  margin-left: 0.4rem;
+}
+
+.scuff-git-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+  padding: 0.1rem 0.4rem;
+  border: 1px solid currentColor;
+  border-radius: 0.15rem;
+  color: inherit;
+  opacity: 0.75;
+  font-family: var(--md-code-font, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 0.62rem;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+a.scuff-git-badge:hover {
+  color: inherit;
+  opacity: 1;
+}
+
+.scuff-git-sep {
+  opacity: 0.6;
+}
+
+@media screen and (max-width: 76.1875em) {
+  .scuff-git-info {
+    display: none;
+  }
+}

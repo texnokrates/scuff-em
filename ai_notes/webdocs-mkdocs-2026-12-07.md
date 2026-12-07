@@ -117,6 +117,27 @@ into `build/doc/site/`; deploy = rsync that directory.
   load fine, Enter navigation works) — worth a human eyeball after
   deploy.
 
+## Git version badge in the header (added later on 2026-12-07)
+
+The header strip shows a small `branch @ shortsha` badge (e.g.
+`oc @ caf6ea5`, with `*` appended when the tree has uncommitted
+changes) linking to the commit on GitHub; the tooltip carries the full
+SHA, the commit date, and the dirty note.  Implementation:
+
+- `doc/docs_hooks.py` — mkdocs hook (`hooks: [docs_hooks.py]`),
+  `on_config` shells out to git (cwd = doc/, timeouts, failure-tolerant)
+  and sets `config.extra.scuff_git = None` on any failure, so builds
+  outside a repo (tarballs) simply omit the badge.  Runs on every
+  build, including `mkdocs serve` reloads; no CMake changes needed.
+- `doc/theme_overrides/partials/header.html` — override of material
+  9.6.4's `partials/header.html` (upstream has no `{% block %}` hooks,
+  so it's a verbatim copy with a marked insertion after the title
+  block; re-derive if the theme version changes).  Wired via
+  `theme.custom_dir: theme_overrides`.
+- Badge CSS appended to `doc/docs/css/scuff-em.css` (currentColor-based
+  so it follows the primary palette; hidden below material's 76.1875em
+  breakpoint like the repo widget).
+
 ## Remaining work / notes
 
 - The 111 content warnings are a ready-made cleanup backlog (missing

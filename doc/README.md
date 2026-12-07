@@ -54,6 +54,10 @@ the site; page navigation is defined in its `nav:` section.
 
 Non-obvious mechanics:
 
+- The header shows a small `branch @ commit` badge for the source tree
+  the documentation was built from; `doc/docs_hooks.py` collects it at
+  build time and `doc/theme_overrides/partials/header.html` renders it.
+
 - Most pages begin (conceptually) with the `{!Links.md!}` include, which
   defines the wiki-style link labels used throughout: `[text][label]`
   reference links and Homer Reid's `[[label]]` notation. The `[[label]]`

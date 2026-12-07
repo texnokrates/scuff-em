@@ -28,6 +28,7 @@ copyright: SCUFF-EM was written by Homer Reid; this documentation covers the for
 
 theme:
   name: material
+  custom_dir: theme_overrides # partials/header.html: git version badge
   language: en
   logo: reference/scuffEMLogo.png
   palette:
@@ -58,6 +59,11 @@ extra_javascript:
 
 extra_css:
   - css/scuff-em.css
+
+# Build-time hook collecting git branch/commit for the header badge
+# (config.extra.scuff_git; see theme_overrides/partials/header.html).
+hooks:
+  - docs_hooks.py
 
 # Links.md-style link definitions use paths relative to the docs root
 # (/applications/...md); this makes MkDocs resolve and rewrite them,
