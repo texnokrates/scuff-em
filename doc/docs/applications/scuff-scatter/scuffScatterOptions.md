@@ -92,6 +92,26 @@ The values specified for `--psStrength` may be [complex numbers.](scuff-em/refer
 
 You may define the incident field to be a superposition of the fields of multiple point radiators by specifying these options more than once. (The *n*th occurrence of `--psStrength` will be paired with the *n*th occurrence of `--psLocation.`)
 
+<table>
+<col width="100%" />
+<tbody>
+<tr class="odd">
+<td align="left"><pre><code>--mdStrength Mx My Mz</code></pre></td>
+</tr>
+<tr class="even">
+<td align="left"><pre><code>--mdLocation xx yy zz</code></pre></td>
+</tr>
+</tbody>
+</table>
+
+Selects the incident field to be the field of a pointlike **magnetic** dipole radiator with magnetic dipole moment **M**=`(Mx,My,Mz)` and located at cartesian coordinates (`xx,yy,zz`).
+
+The values specified for `--mdStrength` may be [complex numbers.](scuff-em/reference/scuffEMMisc.shtml#Complex)
+
+You may define the incident field to be a superposition of the fields of multiple point radiators by specifying these options more than once. (The *n*th occurrence of `--mdStrength` will be paired with the *n*th occurrence of `--mdLocation.`)
+
+Magnetic dipole sources may also be specified through the [`--IFFile` mechanism](scuff-em/reference/IncidentFields.shtml#IFFile) using the `MPS` keyword.
+
 *Options specifying the frequency*
 
      --Omega xx 

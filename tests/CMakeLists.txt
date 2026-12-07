@@ -266,6 +266,22 @@ if(BUILD_TESTING)
     )
     set_tests_properties(MultiFieldPFT PROPERTIES TIMEOUT 300)
 
+    # Regression test for magnetic-dipole point sources in scuff-scatter:
+    # --mdLocation/--mdStrength options (upstream issue #98; libIncField's
+    # LIF_MAGNETIC_DIPOLE PointSource support was previously reachable only
+    # through --IFFile MPS lines).  Checks EM duality (m-dipole vs Z0^2 *
+    # e-dipole PFT columns on an eps=mu sphere), lossless energy
+    # conservation, cross-method PFT agreement, and --IFFile equivalence.
+    add_test(NAME MagneticDipole
+      COMMAND "${CMAKE_COMMAND}" -E env
+        "OMP_NUM_THREADS=${SCUFF_TEST_OMP_THREADS}"
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/TestMagneticDipole.py"
+        "$<TARGET_FILE:scuff-scatter>"
+        "${PROJECT_SOURCE_DIR}/examples/SolidSphere/Sphere_138.msh"
+    )
+    set_tests_properties(MagneticDipole PROPERTIES TIMEOUT 900)
+
     # Regression test for --PlotFlux / --PlotPFTFlux with the EMTPFT
     # method: per-edge flux visualization files in scuff-neq and
     # scuff-scatter (upstream issue #115).

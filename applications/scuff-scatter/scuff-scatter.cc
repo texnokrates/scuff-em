@@ -109,6 +109,8 @@ int main(int argc, char *argv[])
   double gbWaist=0.0;
   std::vector<double> psLocation;       // 3 values per occurrence
   std::vector<cdouble> psStrength;      // 3 values per occurrence
+  std::vector<double> mdLocation;       // 3 values per occurrence
+  std::vector<cdouble> mdStrength;      // 3 values per occurrence
   std::string IFFile;
   std::string TransFile;
   std::vector<std::string> EPFiles;
@@ -166,6 +168,12 @@ int main(int argc, char *argv[])
      ->expected(1, MAXPS);
   scuff::cli::AddComplexVectorOption(App, "--psStrength", psStrength,
                                      "point source strength", MAXPS, 3);
+
+  App.add_option("--mdLocation", mdLocation, "magnetic point source location")
+     ->type_size(3)
+     ->expected(1, MAXPS);
+  scuff::cli::AddComplexVectorOption(App, "--mdStrength", mdStrength,
+                                     "magnetic point source strength", MAXPS, 3);
 
   App.add_option("--IFFile", IFFile, "list of incident fields")
      ->take_last();
@@ -278,6 +286,8 @@ int main(int argc, char *argv[])
    ErrExit("numbers of --gbPolarization, --gbDirection, --gbCenter, and --gbWaist options must agree ");
   if ( psLocation.size() != psStrength.size() )
    ErrExit("numbers of --psLocation and --psStrength options must agree");
+  if ( mdLocation.size() != mdStrength.size() )
+   ErrExit("numbers of --mdLocation and --mdStrength options must agree");
 
   IncField *IF=nullptr;
   /* links are handed off to the IF chain and reclaimed via
@@ -300,6 +310,13 @@ int main(int argc, char *argv[])
   for(size_t nps=0; nps<psLocation.size()/3; nps++)
    { PointSource *PS=new PointSource(psLocation.data() + 3*nps, // NOLINT(cppcoreguidelines-owning-memory)
                                      psStrength.data() + 3*nps);
+     PS->Next=IF;
+     IF=PS;
+   };
+  for(size_t nmd=0; nmd<mdLocation.size()/3; nmd++)
+   { PointSource *PS=new PointSource(mdLocation.data() + 3*nmd, // NOLINT(cppcoreguidelines-owning-memory)
+                                     mdStrength.data() + 3*nmd,
+                                     LIF_MAGNETIC_DIPOLE);
      PS->Next=IF;
      IF=PS;
    };
@@ -410,7 +427,8 @@ int main(int argc, char *argv[])
   /* is extracted from the plane wave direction                      */
   /*******************************************************************/
   if (G->LDim>0)
-   { if ( pwPolarization.size()!=3 || gbCenter.size()!=0 || psLocation.size()!=0 )
+   { if (    pwPolarization.size()!=3 || gbCenter.size()!=0
+          || psLocation.size()!=0 || mdLocation.size()!=0 )
       ErrExit("for extended geometries, the incident field must be a single plane wave");
      kBloch = SSD->kBloch = kBlochBuffer.data();
    };

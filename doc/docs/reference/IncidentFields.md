@@ -134,6 +134,11 @@ Society of America A* **16** 1381 (1999), [http://dx.doi.org/10.1364/JOSAA.16.00
 --psLocation xx yy zz
 ````
 
+````bash
+--mdStrength Mx My Mz
+--mdLocation xx yy zz
+````
+
 C++ code:
 
 ````c
@@ -153,17 +158,21 @@ More specifically, the fields of a point source are given by
 The values specified for `--psStrength` may be
 [complex numbers.][ComplexNumbers]
 
+The `--mdStrength`/`--mdLocation` options are similar, but
+select the field of a pointlike *magnetic* dipole radiator
+with magnetic dipole moment **M**=`(Mx,My,Mz)`; in API codes,
+such sources are defined as follows:
+
+````c
+  PointSource *PS=new PointSource(X0, P0, LIF_MAGNETIC_DIPOLE);
+````
+
 You may define the incident field to be a superposition of
 the fields of multiple point sources by specifying these
 options more than once. (The *n*th occurrence of `--psStrength`
 will be paired with the *n*th occurrence of `--psLocation.`)
-
-In API codes (but not in [[scuff-scatter]]) it is also
-possible to a define a magnetic point source as follows:
-
-````c
-  PointSource *PS=new PointSource(X0, P0);
-````
+(The same pairing applies to multiple occurrences of
+`--mdStrength` and `--mdLocation.`)
 
 <a name="IFFile">
 ## Specifying an entire list of incident fields

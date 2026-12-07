@@ -10,10 +10,10 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 
 | Status | Issues |
 |---|---|
-| **Fixed in our fork** | #250/#184 (GMSH MSH v4), #246 (`scuff-integrate` `.SRFlux` `DataColumn 0`), #245 (`--TransFile` in `scuff-scatter` & `scuff-ldos`), #217 (`LATTICE` in `scuff-neq` + periodic `libscuff`/`libTriInt` fixes), #231 (`scuff-rf` `--FVMesh`), #190 (`scuff-rf` port files), #237/#229/#180 (`scuff-integrate` `.SIFlux` integration), #47 (LU-factorized `HMatrix` HDF5 round trip), #234 (`scuff-rf` NULL `FILE*` on unwritable output paths), #218 (1D Ewald `EOpt` overflow for fine 1D periodic fibers), #155 (`scuff-neq` `--DSIPoints`/`--DSIMesh` dispatch + unchecked file opens), #232 (EMTPFT/MomentPFT extinction with multiple incident fields), #115 (`scuff-neq` `--PlotFlux` with `--EMTPFT`), #54 (CRLF input files) |
+| **Fixed in our fork** | #250/#184 (GMSH MSH v4), #246 (`scuff-integrate` `.SRFlux` `DataColumn 0`), #245 (`--TransFile` in `scuff-scatter` & `scuff-ldos`), #217 (`LATTICE` in `scuff-neq` + periodic `libscuff`/`libTriInt` fixes), #231 (`scuff-rf` `--FVMesh`), #190 (`scuff-rf` port files), #237/#229/#180 (`scuff-integrate` `.SIFlux` integration), #47 (LU-factorized `HMatrix` HDF5 round trip), #234 (`scuff-rf` NULL `FILE*` on unwritable output paths), #218 (1D Ewald `EOpt` overflow for fine 1D periodic fibers), #155 (`scuff-neq` `--DSIPoints`/`--DSIMesh` dispatch + unchecked file opens), #232 (EMTPFT/MomentPFT extinction with multiple incident fields), #115 (`scuff-neq` `--PlotFlux` with `--EMTPFT`), #54 (CRLF input files), #98 (magnetic-dipole point sources in `scuff-scatter`) |
 | **Partially addressed in our fork** | #22 (PFT unit tests), #18 (const-correctness), #141 (`scuff-tmatrix` factor/units) |
-| **Reproduced / Confirmed still present** | #117, #98 |
-| **Partially addressed in our fork** (also see next table row) | #236/#211/#145 — `scuff-rf` substrate support landed 2026-12-06; `scuff-ldos`/`scuff-scatter` halves still open |
+| **Reproduced / Confirmed still present** | #117, #236/#211/#145 |
+| **Reproduced / Confirmed still present** | #117 |
 | **Not yet tested (nontrivial / needs full repro)** | #247, #243, #208, #171, #144, #139, #130, #120, #96, #82, #64, #58, #57, #29, #24 |
 | **Open functionality gaps** | #173, #143, #44/#38 |
 
@@ -205,6 +205,23 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 
 ---
 
+## 2e. Issues Fixed in Our Fork (Sixth Batch, 2026-12-06)
+
+### #98 — Magnetic dipole incident field in `scuff-scatter` CLI
+- **Link:** <https://github.com/HomerReid/scuff-em/issues/98>
+- **Summary:** `libscuff`/`libIncField` fully support magnetic point dipoles (`PointSource` with `LIF_MAGNETIC_DIPOLE`; compact, 1D-Ewald, and 2D-Fourier field paths, plus `MPS` lines in `--IFFile` files), but the `scuff-scatter` command line exposed only electric point dipoles (`--psLocation`/`--psStrength`); the `IncidentFields.md` reference page even stated "In API codes (but not in scuff-scatter)".
+- **Fixes (2026-12-06):**
+  1. `applications/scuff-scatter/scuff-scatter.cc`: new repeatable `--mdLocation`/`--mdStrength` options via the typed CLI11 wrapper (`scuff::cli`), same 3-values-per-occurrence pairing, `MAXPS` cap, and agreement check as the `--ps*` options; each pair contributes a `PointSource(..., LIF_MAGNETIC_DIPOLE)` to the same `IncField` chain, so magnetic dipoles superpose freely with plane waves, gaussian beams, and electric point sources (all RHS/PFT/field outputs consume the chain generically). The periodic-geometry "the incident field must be a single plane wave" guard now also rejects `--mdLocation`.
+  2. Documentation: option tables added to `doc/docs/applications/scuff-scatter/scuffScatterOptions.md` and `doc/docs/applications/scuff-scatter/scuff-scatter.md`; the point-source section of `doc/docs/reference/IncidentFields.md` now documents `--mdStrength`/`--mdLocation` and fixes the erroneous API snippet for magnetic sources (it previously repeated the two-argument electric constructor; it is `new PointSource(X0, P0, LIF_MAGNETIC_DIPOLE)`).
+- **Verification (2026-12-06):** new CTest `tests/TestMagneticDipole.py` (`MagneticDipole`), confirmed to **fail** on the unfixed code (options rejected). Its physics checks:
+  1. **EM duality on a duality-symmetric geometry** (`CONST_EPS_4_MU_4` sphere in vacuum, `Sphere_138.msh`): every PFT column (PAbs, PScat, forces, torques) of an m-dipole run equals Z0² × the same column of an e-dipole run with the same strength vector — observed to ≤3.3e-7 relative in EMTPFT and DSIPFT-50 (OPFT totals ~1e-9) — validating the magnetic-dipole field normalization end-to-end through the μ≠1 BEM assembly and all three PFT methods. (Derivation: `PointSource::GetFields` gives `H_m(P) = E_e(P)` and `E_m(P) = −Z0²·H_e(P)` in vacuum; the Maxwell duality transform `(E,H) → (Z0·H, −E/Z0)` maps the e-dipole-p solution to the m-dipole-(−p/Z0) solution exactly when every medium has ε=μ, and powers scale as |moment|².)  The same runs check vanishing absorbed power on the lossless sphere (EMT residual ~2e-5 of PScat on this mesh; DSI-50 cubature-limited to ~3e-3).
+  2. Lossy sphere (`CONST_EPS_4+1i`): m-dipole PAbs agrees across the independent EMT/DSI-50/OPFT/moment methods (5e-3 / 5e-3 / 5e-2 rtol; the moment-based columns are mesh-limited on 138 panels, cf. #232's single-source numbers); PScat is checked only EMT vs DSI (1e-2; OPFT/moment PScat are mesh-limited); the m/e PAbs ratio is 1.24e4, guarding against the type being silently ignored.
+  3. An `--IFFile` `MPS` line reproduces the `--mdLocation`/`--mdStrength` run exactly (all four methods, all eight columns, 1e-9 — same chain construction in `libIncField`).
+  4. CLI agreement rule: `--mdLocation` without `--mdStrength` exits nonzero.
+  - Green on `build-full`/`build-min` (ASan+UBSan; 17/19 in-suite under a heavy co-user load spike, with the two longest tests `PeriodicNEQ` and `MagneticDipole` re-verified passing individually — 38 s for the latter — i.e. all 19 pass on both trees) and standalone on `build-clang-pthreads` (~4 min serial backend; the test's ctest `TIMEOUT` is 900 s for that tree's full-suite runs). clang-tidy-23 changed-lines ratchet clean with the `--gcc-install-dir` pin — note this TU carries no `~/.local` `-I` flag yet unpinned runs still emit the documented bogus `cppcoreguidelines-init-variables` warnings on `new`-initialized locals, so the pin matters beyond the libGDSII-include case.
+
+---
+
 ## 3. Bugs Not Yet Tested (Nontrivial / Needs Further Repro)
 
 ### #247 — Inconsistent polarizability results on different machines using `scuff-static`
@@ -327,7 +344,7 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 ### #98 — Magnetic dipole incident field in `scuff-scatter` CLI
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/98>
 - **Summary:** `libscuff` supports `LIF_MAGNETIC_DIPOLE`, but `scuff-scatter` CLI only exposes electric point dipoles (`--psLocation`/`--psStrength`), not magnetic dipoles.
-- **Status:** **Still open** on `oc` (confirmed no `mdLocation`/`LIF_MAGNETIC_DIPOLE` in `applications/scuff-scatter/`).
+- **Status:** **FIXED** (2026-12-06; see section 2e) — new repeatable `--mdLocation`/`--mdStrength` options; validated by EM duality (m-dipole PFT = Z0² × e-dipole PFT on an ε=μ sphere) in `tests/TestMagneticDipole.py`.
 
 ### #47 — `HMatrix::LUSolve()` for an already-factorized `HMatrix` imported from HDF5
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/47>
