@@ -448,47 +448,47 @@ void scuffSolver::AddMinusIdVTermsToZMatrix(HMatrix *KMatrix, HMatrix *ZMatrix)
 }
 
 /***************************************************************/
-/* compute the NPxNP impedance matrix (NP=number of ports).    */
+/* compute the NPxNP impedance matrix (NP=number of ports),    */
+/* using the delta-gap port-voltage model:                     */
+/*                                                             */
+/*  Z_{pq} = -[V_p^+ - V_p^-] for unit current into port q     */
+/*          (mean scalar potential at the destination port's   */
+/*           terminal edges, due to the full surface-current   */
+/*           distribution plus the driven port current)        */
+/*                                                             */
+/* Historically this routine also added the "reaction-form"    */
+/* terms -ZVAC R^T W R + ZVAC PPI from the scuff-rf memo's     */
+/* complex-power derivation on top of the delta-gap terms,     */
+/* although the two evaluations describe the same physics and  */
+/* are not additive.  The mixed sum violated passivity         */
+/* (Re(Z_11) < 0 for passive single-port structures such as    */
+/* the MicrostripDevices edge-fed patch antenna) and disagreed */
+/* with the delta-gap port-voltage evaluation used by the      */
+/* scuff-rf application for free-space calculations; only the  */
+/* delta-gap terms are retained now.  (The delta-gap model     */
+/* neglects the line integral of iwA between terminal reference */
+/* points, which is the standard small-gap approximation and   */
+/* is exact when the negative terminal is a substrate ground   */
+/* plane.)                                                     */
 /***************************************************************/
 HMatrix *scuffSolver::GetZMatrix(HMatrix *ZMatrix, bool AllTerms)
 {
-#define NUMZTERMS 3
-  std::unique_ptr<HMatrix> ZTerms[NUMZTERMS];
-  for(int nt=0; nt<NUMZTERMS; nt++)
-   ZTerms[nt] = std::make_unique<HMatrix>(NumPorts, NumPorts, LHM_COMPLEX);
+  if (AllTerms)
+   Log("NOTE: GetZMatrix() AllTerms option is deprecated; "
+       "only delta-gap terms are computed.");
 
   AssemblePortBFInteractionMatrix(G->StoredOmega);
 
-  // Term1 = -(R^T * W * R) where R = port/BF interaction matrix
+  // solve M * W = R once; column #np of W is the vector of
+  // basis-function weights for unit-strength current into port #np
   HMatrix *RMatrix=PBFIMatrix.get();
   auto WRMatrix = std::make_unique<HMatrix>(*RMatrix);
   M->LUSolve(WRMatrix.get());
-  RMatrix->Multiply(WRMatrix.get(), ZTerms[0].get(), "--transA T");
-  ZTerms[0]->Scale(-1.0*ZVAC);
 
-  // Term2 = port--port interaction matrix
-  ZTerms[1]->Copy(PPIMatrix.get());
-  ZTerms[1]->Scale(1.0*ZVAC);
-
-  // Term3 = matrix of port voltage gaps
-  ZTerms[2]->Zero();
-  AddMinusIdVTermsToZMatrix(WRMatrix.get(), ZTerms[2].get());
-
- 
-  int NRMult = (AllTerms ? 4 : 1);
-  int NR = NRMult*NumPorts;
-  int NC = NumPorts;
-  ZMatrix=CheckHMatrix(ZMatrix, NR, NC, LHM_COMPLEX, "GetZMatrix");
+  ZMatrix=CheckHMatrix(ZMatrix, NumPorts, NumPorts, LHM_COMPLEX, "GetZMatrix");
   ZMatrix->Zero();
-  for(int DestPort=0; DestPort<NumPorts; DestPort++)
-   for(int SourcePort=0; SourcePort<NumPorts; SourcePort++)
-    for(int nt=0; nt<NUMZTERMS; nt++)
-     { 
-       cdouble Term=ZTerms[nt]->GetEntry(DestPort,SourcePort);
-       ZMatrix->AddEntry(NRMult*DestPort+0, SourcePort, Term);
-       if (AllTerms)
-        ZMatrix->SetEntry(NRMult*DestPort+1+nt, SourcePort, Term);
-     }
+  AddMinusIdVTermsToZMatrix(WRMatrix.get(), ZMatrix);
+
   return ZMatrix;
 
 }

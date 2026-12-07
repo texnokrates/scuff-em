@@ -587,14 +587,19 @@ RWGSurface::~RWGSurface()
 /***************************************************************/
 /***************************************************************/
 void RWGSurface::UpdateBoundingBox()
-{ 
+{
   RMax[0] = RMax[1] = RMax[2] = -1.0e89;
   RMin[0] = RMin[1] = RMin[2] = +1.0e89;
   for(int np=0; np<NumPanels; np++)
    for(int nv=0; nv<3; nv++)
     for(int Mu=0; Mu<3; Mu++)
-     { RMax[Mu] = fmax(RMax[Mu], Vertices[3*nv + Mu]);
-       RMin[Mu] = fmin(RMin[Mu], Vertices[3*nv + Mu]);
+     { /* NB: nv is the panel-local vertex index; VI[nv] selects the
+          global vertex.  The previous code indexed Vertices[3*nv+Mu],
+          which covered only global vertices #0,#1,#2 regardless of
+          the mesh, deflating RMin/RMax for every surface. */
+       double *V=Vertices + static_cast<ptrdiff_t>(3)*(Panels[np]->VI[nv]);
+       RMax[Mu] = fmax(RMax[Mu], V[Mu]);
+       RMin[Mu] = fmin(RMin[Mu], V[Mu]);
      }
 }
 

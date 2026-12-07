@@ -134,22 +134,30 @@ void scuffSolver::InitSubstrate()
   OmegaSIE=OmegaPBFI=CACHE_DIRTY;
 
   if (!G) ErrExit("%s:%i: internal error",__FILE__,__LINE__);
-  if (G->Substrate)
-   { delete G->Substrate;
-     G->Substrate=nullptr;
-   }
 
+  // an implicitly-defined substrate (via SetSubstrateFile() or the
+  // AddSubstrateLayer()/SetSubstratePermittivity()/... family) replaces
+  // any substrate defined by a SUBSTRATE...ENDSUBSTRATE section of the
+  // geometry file; with no implicitly-defined substrate the geometry
+  // file's own substrate (if any) is kept.
   if (!SubstrateFile.empty())
-   { G->Substrate = new LayeredSubstrate(SubstrateFile.c_str()); // NOLINT(cppcoreguidelines-owning-memory) -- raw owning member of RWGGeometry, freed by ~RWGGeometry
+   { if (G->Substrate)
+      delete G->Substrate; // NOLINT(cppcoreguidelines-owning-memory) -- raw owning member of RWGGeometry, freed by ~RWGGeometry
+     G->Substrate = new LayeredSubstrate(SubstrateFile.c_str()); // NOLINT(cppcoreguidelines-owning-memory) -- raw owning member of RWGGeometry, freed by ~RWGGeometry
      SubstrateFile.clear();
    }
   else if (SubstrateLayers.size()>0)
-   { std::string SubstrateDescription;
+   { if (G->Substrate)
+      delete G->Substrate; // NOLINT(cppcoreguidelines-owning-memory) -- raw owning member of RWGGeometry, freed by ~RWGGeometry
+     std::string SubstrateDescription;
      for(const auto &Layer : SubstrateLayers)
       SubstrateDescription += Layer.second + "\n";
-     G->Substrate = CreateLayeredSubstrate(SubstrateDescription.c_str());
+     G->Substrate = CreateLayeredSubstrate(SubstrateDescription.c_str()); // NOLINT(cppcoreguidelines-owning-memory) -- raw owning member of RWGGeometry, freed by ~RWGGeometry
      SubstrateLayers.clear();
    }
+
+  if (G->Substrate && G->Substrate->ErrMsg)
+   ErrExit("bad substrate definition: %s",G->Substrate->ErrMsg);
 }
 
 /***************************************************************/

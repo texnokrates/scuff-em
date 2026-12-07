@@ -170,11 +170,33 @@ and say `Solver.SetSubstrateFile("EFAntenna.substrate")` (in python) or
 command line). (Or we could include the content of the file
 in a `SUBSTRATE...ENDSUBSTRATE` clause in a `.scuffgeo` file.)
 
-### Python calculation
-
 ### Command-line calculation
 
-Here's how the same calculation is run from the command line using `scuff-rf`:
+Here's how the same calculation is run from the command line using `scuff-rf`
+([`bashFiles/EFAntenna_scuff-rf.sh`](bashFiles/EFAntenna_scuff-rf.sh)):
+
+```bash
+scuff-rf --geometry scuffgeoFiles/EFAntenna_L8_Coarse.scuffgeo \
+         --portfile portFiles/EFAntenna.ports \
+         --substratefile substrateFiles/EFAntenna.substrate \
+         --minfreq 2.5 --maxfreq 20 --numfreqs 36 \
+         --zparameters --sparameters
+```
+
+This produces `EFAntenna_L8_Coarse.zparms` and `EFAntenna_L8_Coarse.sparms`,
+containing the frequency-dependent input impedance $Z_{11}$ and reflection
+coefficient $S_{11}$ of the antenna; the grounded dielectric substrate is
+handled implicitly through the full-wave layered-medium Green's functions,
+with no meshing of the substrate. (Alternatively, the substrate description
+could be embedded in the `.scuffgeo` file via a `SUBSTRATE...ENDSUBSTRATE`
+clause, in which case the `--substratefile` option is unnecessary.)
+
+### Python calculation
+
+The equivalent python calculation was historically run through the
+`scuff.RFSolver()` interface of the (now removed) python bindings; the
+command-line calculation above exercises the same `libscuffSolver`
+machinery.
 
 ## Example 2: Coupled center-fed patch antennas
 

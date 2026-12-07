@@ -172,6 +172,45 @@ python codes by calling API routines. For example, to define
  SetSubstrateFile("MyFile.substrate");
 ```
 
+#### 2D. Specify the substrate on the `scuff-rf` command line
+
+In <span class=SC>scuff-rf</span> command-line calculations, an implicitly
+handled substrate may be specified by saying
+
+```bash
+--substratefile MyFile.substrate
+```
+
+or by including a `SUBSTRATE...ENDSUBSTRATE` section in your
+`.scuffgeo` file (section 2B above); the two forms are mutually
+exclusive.  When a substrate is present, <span class=SC>scuff-rf</span>
+handles it implicitly through the
+[full-wave layered-medium Green's functions][FullWaveSubstrate]
+using the *metal-on-insulator* (MOI) formulation, so
+
++ the substrate is **not meshed**; instead, all meshed surfaces must be
+  PEC metal traces lying **in the $z=0$ plane**, directly atop the
+  substrate (which typically occupies $z<0$, optionally with a
+  `GROUNDPLANE` at its lower boundary).  The background medium must be
+  vacuum, periodic geometries (`LATTICE` sections) are not supported,
+  and port files must use the `POSITIVE`/`NEGATIVE` syntax of
+  section 3A below.
+
++ `--ZParameters` and `--SParameters` report the port impedance
+  parameters computed via the delta-gap port-voltage model: the port
+  voltage is the scalar potential difference between the mean values
+  of $\Phi$ at the port's positive and negative terminal edges
+  (referenced to the substrate ground plane for ports with no
+  `NEGATIVE` terminal).  `--EPFile` and `--FVMesh` radiated-field
+  calculations are also substrate-aware; `--Moments` is not yet
+  supported in substrate calculations.
+
++ each `--EPFile` evaluation writes `<FileBase>.<EPFileBase>.fields`,
+  with the field components documented in the file header.
+
+For a worked command-line example see the
+[edge-fed patch antenna case study][MicrostripDevicesExample].
+
 <a name="RFPorts"></a>
 ### 3. Specifying ports
 

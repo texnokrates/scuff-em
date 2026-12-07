@@ -42,6 +42,7 @@
 
 #include <ScuffCLI.h>
 #include "RWGPorts.h"
+#include "SubstrateMode.h"
 
 #define FREQ2OMEGA (2.0*M_PI/300.0)
 #define II cdouble(0.0,1.0)
@@ -102,6 +103,7 @@ int main(int argc, char *argv[])
   /***************************************************************/
   std::string GeoFile;
   std::string PortFile;
+  std::string SubstrateFile;
   std::string PCFile;
   std::vector<std::string> EPFiles;
   std::vector<std::string> FVMeshes;
@@ -127,6 +129,8 @@ int main(int argc, char *argv[])
      ->required()
      ->take_last();
   App.add_option("--portfile", PortFile, "port file")->required()->take_last();
+  App.add_option("--substratefile", SubstrateFile,
+                 "layered-medium substrate definition file")->take_last();
   App.add_flag("--PlotPorts", PlotPorts, "generate port visualization file");
   App.add_option("--frequency", FrequencyValues, "frequency (GHz)")
      ->expected(1, MAXFREQ);
@@ -176,9 +180,6 @@ int main(int argc, char *argv[])
   /***************************************************************/
   RWGGeometry::UseHRWGFunctions=false;
   std::unique_ptr<RWGGeometry> G(new RWGGeometry(GeoFile.c_str()));
-
-  std::unique_ptr<HMatrix> M(G->AllocateBEMMatrix());
-  std::unique_ptr<HVector> KN(G->AllocateRHSVector());
 
   std::vector<RWGPort> Ports=ParsePortFile(G.get(), PortFile.c_str());
   int NumPorts=static_cast<int>(Ports.size());
@@ -259,6 +260,8 @@ int main(int argc, char *argv[])
    ErrExit("--zparameters and --sparameters may not be used with --portcurrentfile");
   if (PCList.get()!=nullptr && nEPFiles==0 && nFVMeshes==0)
    ErrExit("--EPFile or --FVMesh must be specified if --portcurrentfile is specified");
+  if (Moments && (!SubstrateFile.empty() || G->Substrate!=nullptr) )
+   ErrExit("--Moments is not yet supported for geometries with a substrate");
 
   /***************************************************************/
   /* create output files *****************************************/
@@ -359,6 +362,50 @@ int main(int argc, char *argv[])
    PreloadCache( ReadCache[nrc].c_str() );
   if (!Cache.empty())
    PreloadCache( Cache.c_str() );
+
+  /*******************************************************************/
+  /* substrate mode: if the user requested an implicit layered-      */
+  /* medium substrate (via --substratefile or a SUBSTRATE section of */
+  /* the geometry file), hand the whole calculation off to the       */
+  /* substrate-aware solver in libscuffSolver.                       */
+  /*******************************************************************/
+  if (!SubstrateFile.empty() || G->Substrate!=nullptr)
+   {
+     if (!SubstrateFile.empty() && G->Substrate!=nullptr)
+      ErrExit("--substratefile may not be combined with a SUBSTRATE section "
+              "in the geometry file");
+
+     SubstrateModeOptions Opts;
+     Opts.GeoFile        = GeoFile;
+     Opts.PortFile       = PortFile;
+     Opts.SubstrateFile  = SubstrateFile;
+     Opts.NumPorts       = NumPorts;
+     Opts.FreqList       = FreqList.get();
+     Opts.PCList         = PCList.get();
+     Opts.EPFiles        = EPFiles;
+     Opts.FVMeshes       = FVMeshes;
+     Opts.ZParameters    = ZParameters;
+     Opts.SParameters    = SParameters;
+     Opts.FileBase       = FileBase;
+     Opts.ZParFile       = ZParFile.get();
+     Opts.ZMatrix        = ZMatrix.get();
+     Opts.SParFile       = SParFile.get();
+     Opts.SMatrix        = SMatrix.get();
+     Opts.WriteCache     = WriteCache;
+     RunSubstrateMode(Opts);
+
+     ZParFile.reset();
+     SParFile.reset();
+     if (ZParameters)
+      printf("Z-parameters vs. frequency written to file %s\n",ZParFileName);
+     if (SParameters)
+      printf("S-parameters vs. frequency written to file %s\n",SParFileName);
+     printf("Thank you for your support.\n");
+     return 0;
+   };
+
+  std::unique_ptr<HMatrix> M(G->AllocateBEMMatrix());
+  std::unique_ptr<HVector> KN(G->AllocateRHSVector());
 
   /***************************************************************/  
   /* sweep over frequencies                                      */

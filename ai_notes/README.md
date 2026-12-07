@@ -11,6 +11,7 @@ Shared cross-session engineering notes for SCUFF-EM. Read the relevant note(s) b
 
 ## Integrations & Bug-Fix Notes
 
+- [`scuff-rf-substrate-mode-2026-12-06.md`](scuff-rf-substrate-mode-2026-12-06.md) — Implicit substrate support in `scuff-rf` (`--substratefile` / `SUBSTRATE` geo section delegating to the `libscuffSolver` MOI pipeline; resolves texnokrates#1 ≈ HomerReid #236/#211/#145 scuff-rf half) plus three upstream defects fixed en route: `UpdateBoundingBox` first-three-vertices bbox, `GetZMatrix` reaction/delta-gap term mixing, and `InitSubstrate` deleting geo-defined substrates.
 - [`complex-omega-audit-2026-12-06.md`](complex-omega-audit-2026-12-06.md) — Holomorphicity audit of `AssembleBEMMatrix` in complex Omega (prompted by QPMS Issue 027): `csqrt2` branch-flip convention, `MP_INTERP` non-holomorphicity, benign algorithm thresholds, PBC real-axis patches, the `SCUFF_TBLOCK_PATH` cache size-inversion bug, and the `BEMComplexOmega` Cauchy–Riemann unit test.
 - [`svd-eig-gauge-portability-audit-2026-12-03.md`](svd-eig-gauge-portability-audit-2026-12-03.md) — Audit of SVD/eigensolver basis-gauge portability (prompted by QPMS Issue 029), cross-check against upstream issues, and related `libBeyn`/`LBWrappers` defects.
 - [`upstream-issues-triage-2026-12-03.md`](upstream-issues-triage-2026-12-03.md) — Triage of open issues from `HomerReid/scuff-em` (excluding installation issues): bug/gap summaries, repro info, already-fixed status on `oc`, and live reproduction results.

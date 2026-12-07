@@ -12,7 +12,8 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 |---|---|
 | **Fixed in our fork** | #250/#184 (GMSH MSH v4), #246 (`scuff-integrate` `.SRFlux` `DataColumn 0`), #245 (`--TransFile` in `scuff-scatter` & `scuff-ldos`), #217 (`LATTICE` in `scuff-neq` + periodic `libscuff`/`libTriInt` fixes), #231 (`scuff-rf` `--FVMesh`), #190 (`scuff-rf` port files), #237/#229/#180 (`scuff-integrate` `.SIFlux` integration), #47 (LU-factorized `HMatrix` HDF5 round trip), #234 (`scuff-rf` NULL `FILE*` on unwritable output paths), #218 (1D Ewald `EOpt` overflow for fine 1D periodic fibers), #155 (`scuff-neq` `--DSIPoints`/`--DSIMesh` dispatch + unchecked file opens), #232 (EMTPFT/MomentPFT extinction with multiple incident fields), #115 (`scuff-neq` `--PlotFlux` with `--EMTPFT`), #54 (CRLF input files) |
 | **Partially addressed in our fork** | #22 (PFT unit tests), #18 (const-correctness), #141 (`scuff-tmatrix` factor/units) |
-| **Reproduced / Confirmed still present** | #117, #236/#211/#145, #98 |
+| **Reproduced / Confirmed still present** | #117, #98 |
+| **Partially addressed in our fork** (also see next table row) | #236/#211/#145 — `scuff-rf` substrate support landed 2026-12-06; `scuff-ldos`/`scuff-scatter` halves still open |
 | **Not yet tested (nontrivial / needs full repro)** | #247, #243, #208, #171, #144, #139, #130, #120, #96, #82, #64, #58, #57, #29, #24 |
 | **Open functionality gaps** | #173, #143, #44/#38 |
 
@@ -304,9 +305,9 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 ## 4. Important Functionality Gaps
 
 ### #236, #211, #145 — Implicit `SUBSTRATE` / `--substratefile` support missing in `scuff-rf`, `scuff-ldos`, `scuff-scatter`
-- **Links:** <https://github.com/HomerReid/scuff-em/issues/236>, <https://github.com/HomerReid/scuff-em/issues/211>, <https://github.com/HomerReid/scuff-em/issues/145>
+- **Links:** <https://github.com/HomerReid/scuff-em/issues/236>, <https://github.com/HomerReid/scuff-em/issues/211>, <https://github.com/HomerReid/scuff-em/issues/145>; same problem reported as <https://github.com/texnokrates/scuff-em/issues/1>
 - **Summary:** Implicit layered substrate Green's function (`libSubstrate`) is only partially wired into applications; `scuff-rf`, `scuff-ldos`, and `scuff-scatter` lack full `--substratefile` / `SUBSTRATE` support despite documentation references.
-- **Status:** **Still open** on `oc`.
+- **Status:** **Partially fixed** on `oc` (2026-12-06): the `scuff-rf` half is done — `--substratefile` / `SUBSTRATE...ENDSUBSTRATE` now drive the `libscuffSolver` MOI pipeline (see `scuff-rf-substrate-mode-2026-12-06.md` for the design and the three upstream defects fixed along the way: `UpdateBoundingBox`, `GetZMatrix` term mixing, `InitSubstrate` geo-substrate deletion). `scuff-ldos` / `scuff-scatter` substrate support remains open.
 
 ### #173 — Modern COMSOL mesh formats (`.mphtxt` / `.mphbin`) not supported
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/173>

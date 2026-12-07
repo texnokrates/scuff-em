@@ -201,6 +201,19 @@ if(BUILD_TESTING)
     )
     set_tests_properties(ScuffRF190 PROPERTIES TIMEOUT 300)
 
+    # Regression test for implicit substrate support in scuff-rf
+    # (--substratefile and SUBSTRATE...ENDSUBSTRATE; texnokrates#1,
+    # equivalently HomerReid #236/#211/#145).
+    add_test(NAME ScuffRFSubstrate
+      COMMAND "${CMAKE_COMMAND}" -E env
+        "OMP_NUM_THREADS=${SCUFF_TEST_OMP_THREADS}"
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/TestScuffRFSubstrate.py"
+        "$<TARGET_FILE:scuff-rf>"
+        "${PROJECT_SOURCE_DIR}/examples/MicrostripDevices"
+    )
+    set_tests_properties(ScuffRFSubstrate PROPERTIES TIMEOUT 600)
+
     # Regression test for scuff-integrate on scuff-neq .SIFlux files:
     # HMatrix::ImportFromText string-column alignment, HMatrix::Sort
     # comparator strict weak ordering, scuff-integrate temperature

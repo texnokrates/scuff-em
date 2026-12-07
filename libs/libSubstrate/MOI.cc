@@ -141,10 +141,14 @@ int GetSGFCorrection_MOI(cdouble Omega, double Rho, double z,
   /*--------------------------------------------------------------*/
   /*- second and higher ground-plane image terms -----------------*/
   /*--------------------------------------------------------------*/
-  double RefVals[3];
-  RefVals[0] = abs(V[_SGF_PHI]);
-  RefVals[1] = abs(V[_SGF_DRPHI]);
-  RefVals[2] = abs(V[_SGF_DZPHI]);
+  /* NB: RefVals is indexed by the SGF slot labels themselves
+     (_SGF_PHI=1, _SGF_DRPHI=3, _SGF_DZPHI=4), so it must have
+     NUMSGFS_MOI entries; the previous double[3] array was both
+     too short and mismatched against the reads below. */
+  double RefVals[NUMSGFS_MOI]={};
+  RefVals[_SGF_PHI]   = abs(V[_SGF_PHI]);
+  RefVals[_SGF_DRPHI] = abs(V[_SGF_DRPHI]);
+  RefVals[_SGF_DZPHI] = abs(V[_SGF_DZPHI]);
   int ConvergedIters=0;
   for(int nTermPairs=1; nTermPairs<MaxTerms/2; nTermPairs++)
    { 
@@ -570,10 +574,16 @@ void PhiVDFunc_ScalarGFs(dVec RhoZ, void *UserData, double *PhiVD, iVec dRhoZMax
 
   ScalarGFOptions Options;
   memcpy(&Options, &(Data->Options), sizeof(ScalarGFOptions));
-  Options.NeedDerivatives = (dRhoZMax[0]==2 ? NEED_DRHO : 0) | (dRhoZMax[1]==2 ? NEED_DZ : 0);
+  /* dRhoZMax has one entry per table dimension (just Rho for a 1D table
+     with fixed z); guard the z entry accordingly */
+  Options.NeedDerivatives =   (dRhoZMax[0]==2 ? NEED_DRHO : 0)
+                            | (dRhoZMax.size()>1 && dRhoZMax[1]==2 ? NEED_DZ : 0);
  
   cdouble V[4*NUMSGFS_MOI];
-  S->GetScalarGFs_MOI(Omega, RhoZ[0], RhoZ[1], V, &Options);
+  /* RhoZ has one entry per table dimension; for a 1D table (fixed z)
+     the evaluation z coordinate comes from Data->zFixed */
+  double ZEval = (RhoZ.size()>1) ? RhoZ[1] : Data->zFixed;
+  S->GetScalarGFs_MOI(Omega, RhoZ[0], ZEval, V, &Options);
 
   //FIXME
   int NumSGFs = (Options.PPIsOnly ? 2 : NUMSGFS_MOI);

@@ -65,6 +65,7 @@ scuff_add_application(scuff-rf
   scuff-rf/GetPortVoltages.cc
   scuff-rf/OutputModules.cc
   scuff-rf/RWGPorts.cc
+  scuff-rf/SubstrateMode.cc
   scuff-rf/ZSConvert.cc
 )
 # Thirteenth typed CLI11 migration.
