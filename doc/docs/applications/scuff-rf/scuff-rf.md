@@ -378,7 +378,8 @@ reasons of computational efficiency.
 ### Earlier version of the <span class=SC>scuff-rf</span> documentation
 
 An earlier version of the <span class=SC>scuff-rf</span> documentation
+(from the upstream project, which has been unmaintained since 2018)
 may be found at 
-[http://homerreid.com/scuff-em/scuff-RF](http://homerreid.com/scuff-em/scuff-RF).
+[https://homerreid.github.io/scuff-em-documentation/applications/scuff-rf/](https://homerreid.github.io/scuff-em-documentation/applications/scuff-rf/scuff-rf/).
 
 {!Links.md!}

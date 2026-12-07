@@ -44,10 +44,10 @@ Optional:
 + [GSL](https://www.gnu.org/software/gsl/) for some spherical-wave routines.
 + `readline`, used by a few developer test programs.
 + `DCUTRI`, an optional adaptive cubature backend.
-+ My [<span class="SC">libgdsii</span>](http://github.com/HomerReid/libGDSII)
-  package, which provides GDSII file support.
++ [libGDSII](https://github.com/HomerReid/libGDSII),
+  Homer Reid's package, which provides GDSII file support.
 + Although not required to install, compile, or use [[scuff-em]],
-  [<span class="SC">gmsh</span>](http://geuz.org/gmsh) is an extremely
+  [<span class="SC">gmsh</span>](https://gmsh.info) is an extremely
   valuable open-source meshing and visualization tool used throughout the
   [[scuff-em]] documentation.
 
@@ -57,9 +57,9 @@ headers, `pkg-config` metadata, and the exported CMake package.
 
 ### Status of the GitHub repository
 
-The current build status of the [[scuff-em]] master branch is:
+The current build status of the [[scuff-em]] main branch is:
 
-![CMake build](https://github.com/HomerReid/scuff-em/actions/workflows/cmake.yml/badge.svg)
+![CMake build](https://github.com/texnokrates/scuff-em/actions/workflows/cmake.yml/badge.svg)
 
 <a name="UsefulPrompt"></a>
 ### Setting up an informative command-line prompt
@@ -252,7 +252,7 @@ recommended packages as follows:
 The procedure should now be as simple as
 
 ```bash
-% git clone https://github.com/HomerReid/scuff-em.git
+% git clone https://github.com/texnokrates/scuff-em.git
 % cd scuff-em
 % cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX=${HOME}/scuff-em-installation
@@ -337,7 +337,7 @@ so instead I installed it from the
 ```bash
 #!/bin/bash
 
-git clone https://github.com/HomerReid/scuff-em.git
+git clone https://github.com/texnokrates/scuff-em.git
 cd scuff-em
 
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
@@ -464,10 +464,10 @@ normal runs. Keeping separate build directories (`build` and
 
 **Note**: If you have a better debugging solution that
 does not require disabling multithreading, please
-let me know about it. Often the problem spots lie after expensive
+[open an issue][Issues]. Often the problem spots lie after expensive
 sections like BEM matrix assembly, and then it takes forever for the
 code to run in the debugger to get there.
 
-[GitHub]:                      https://github.com/HomerReid/scuff-em/
-[Issues]:                      https://github.com/HomerReid/scuff-em/issues
+[GitHub]:                      https://github.com/texnokrates/scuff-em/
+[Issues]:                      https://github.com/texnokrates/scuff-em/issues
 [LogFiles]:                    ../applications/GeneralReference.md#LogFiles

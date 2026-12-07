@@ -68,8 +68,7 @@ Create a new vector or matrix by importing a list of numbers in an ASCII text fi
 Here `MyVector.dat` should be a file with 
 a single number per line, while `MyMatrix.dat`
 may have multiple numbers per line.
-[Complex numbers](scuff-em/reference/scuffEMMisc.shtml#Complex)
-are allowed. Blank lines and comments (lines beginning with a 
+Complex numbers are allowed. Blank lines and comments (lines beginning with a 
 pound sign `#`) are skipped. 
 The dimension of the resulting `HVector`, 
 and the number of rows of the resulting `HMatrix`,

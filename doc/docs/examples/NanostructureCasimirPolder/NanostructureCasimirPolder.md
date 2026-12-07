@@ -241,14 +241,15 @@ experience by the rubidium atom at each of the specified evaluation
 points.
 
 For more information on [[scuff-caspol]], see the 
-[old <span class="SC">scuff-caspol</span> documentation][oldDoc],
-which is thorough and up-to-date (though it does not 
-cover CP calculations in extended geometries) despite 
-having not yet been ported from its previous format.
+[archived upstream <span class="SC">scuff-caspol</span> documentation][oldDoc],
+which is thorough (though it does not 
+cover CP calculations in extended geometries); it dates from
+the upstream project, which has been unmaintained since 2018,
+and has not yet been ported to this documentation.
 
 [scuffEMGeometries]: reference/Geometries
 [scuffEMTransformations]: reference/Transformations
 [RoundedBeamUnitCellGeo]: RoundedBeamUnitCell.geo
 [SiliconBeamsScuffgeo]: SiliconBeams_192.scuffgeo
 [id2]: /path/to/image "alt text"
-[oldDoc]: http://homerreid.com/scuff-em/scuff-caspol
+[oldDoc]: https://homerreid.github.io/scuff-em-documentation/applications/scuff-caspol/scuff-caspol/

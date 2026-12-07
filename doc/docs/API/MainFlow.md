@@ -49,7 +49,7 @@ these steps are discussed below.
 
 The `RWGGeometry` class constructor takes a string 
 argument that should be the name of a 
-[`.scuffgeo` file.](scuff-EM/reference/scuffEMGeometries.shtml)
+[`.scuffgeo` file.](/reference/Geometries.md)
 
 C++:
 
@@ -84,7 +84,7 @@ python:
 
 The return value of this function is a pointer to a newly-allocated
 instance of `HMatrix`, a 
-[simple matrix class](scuff-EM/libscuff/MatrixVector.shtml) provided
+[simple matrix class](/API/UtilityAPI.md#MatrixVector) provided
 by <span class="SC">libscuff.</span> If you later want to 
 recompute the matrix at a different frequency, you can pass 
 `M` back as the second argument of 
@@ -146,7 +146,7 @@ For details on how to create plane waves and other types of
 incident fields, as well as information on how to create your 
 own derived subclass of `IncField` to represent an
 arbitrary incident field, see the 
-[IncField documentation.](scuff-em/libscuff/IncField.shtml)
+[incident-field reference.](/reference/IncidentFields.md)
 
 
 Having defined our incident field, we pass it, and the frequency,
@@ -200,7 +200,7 @@ From a C++ program, the easiest way to do this is to use the
 simple interface to
 [LAPACK](http://www.netlib.org/lapack) provided by
 the 
-<a href="scuff-em/libscuff/MatrixVector.shtml">
+<a href="/API/UtilityAPI.md#MatrixVector">
 <span class=SC">libscuff</span> matrix/vector support layer.</a>
 Specifically, after assembling the BEM matrix `M` you 
 say `M->LUFactorize()` to replace `M` with its

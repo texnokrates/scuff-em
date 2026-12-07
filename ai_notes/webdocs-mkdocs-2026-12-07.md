@@ -138,6 +138,54 @@ SHA, the commit date, and the dirty note.  Implementation:
   so it follows the primary palette; hidden below material's 76.1875em
   breakpoint like the repo widget).
 
+## Upstream-reference sweep (2026-12-07, following 494cef7d)
+
+After the user's `494cef7d` (fork info in root READMEs), all doc/docs
+markdown was swept for references to the stale upstream (HomerReid repo,
+homerreid.com, homerreid.dyndns.org, travis-ci).  Categories and
+dispositions:
+
+- **Repo/CI links** → texnokrates/scuff-em: all 41 CodeFileLinks.md
+  source-file links (`.../tree/mastersrc` → `tree/mmn_master`, the
+  fork's GitHub default branch), Installing.md clone commands + CI
+  badge + `[GitHub]`/`[Issues]` defs, tests/Overview.md (dead Travis
+  CI paragraph rewritten to GitHub Actions; autotools-era `% make
+  check` → `ctest --test-dir build`), HighLevelInterface issues link,
+  TopLevel.md bibtex note URL.
+- **Dead homerreid.com / dyndns pages** ("earlier version" stubs in
+  scuff-caspol, scuff-transmission, CubeTorus, scuff-cas3D, scuff-rf,
+  NanostructureCasimirPolder, ThinFilm, YagiUda) → the *archived*
+  upstream docs at homerreid.github.io/scuff-em-documentation (verified
+  live, labeled "archived upstream ... unmaintained since 2018").
+  The cas3D `[CubeTorus]` def now points at our own
+  /examples/CubeTorus.md instead.
+- **Content that exists in this repo**: `[lsInnards]` PDF links →
+  /tex/lsInnards.pdf.
+- **Old-site relative `.shtml` links** in API pages → in-fork pages:
+  scuffEMGeometries→/reference/Geometries.md, MatrixVector→
+  /API/UtilityAPI.md#MatrixVector (two spots), IncidentFields ref,
+  scuffEMMaterials/scuffEMInstallation in scuffScatterExamples.
+- **Content that exists nowhere** (the old homerreid.com-only pages):
+  python-interface link in DielectricShell (sentence rewritten; Python
+  bindings are not part of this fork), scuffEMMisc#Caching link in
+  MieScattering (link dropped, prose kept), old IncField.shtml
+  references (IncidentFields.md section now says the full IncField
+  reference has not been ported and points at /API/libscuff.md +
+  /API/MainFlow.md).  Homer's teaching-notes Clenshaw-Curtis PDF →
+  Wikipedia article.  libscuff.md TOC's dangling labels ([IncFields],
+  [Ancillary], [SublibraryAPI], [CXXExamples]) got Links.md
+  definitions; the PythonExamples entry was replaced by a note that
+  Python bindings are not part of the fork.
+- **Intentionally kept**: Homer Reid as scientific author (papers,
+  BibTeX, script comments); HomerReid/libGDSII (separate dependency
+  library, canonical source); homerreid.github.io/SCUFFEMTutorialSymposium
+  links on index.md (Homer's live tutorial material, verified 200).
+
+Verification: build exit 0; warnings 111 → 103 (repaired links
+resolve); built site greps: zero homerreid.com/dyndns/travis links,
+zero github.com/HomerReid/scuff-em links; spot-checked fork source
+link and archived-page URL return 200.
+
 ## Remaining work / notes
 
 - The 111 content warnings are a ready-made cleanup backlog (missing

@@ -313,8 +313,8 @@ named `FILEBASE.byXikBloch`.
 + Casimir forces in a 2D extended geometry: 
   [infinite-area silicon slabs][SiliconSlabs]
 
-[EarlierVersion]: http://homerreid.com/scuff-em/scuff-cas3d
+[EarlierVersion]: https://homerreid.github.io/scuff-em-documentation/applications/scuff-cas3D/scuff-cas3D/
 [FSCPaper]: http://dx.doi.org/10.1103/PhysRevA.88.022514
-[CubeTorus]: http://homerreid.dyndns.org/scuff-EM/scuff-cas3D/scuff-cas3D-Tutorial.shtml
+[CubeTorus]: /examples/CubeTorus.md
 
 {!Links.md!}

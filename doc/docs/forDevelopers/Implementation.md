@@ -125,4 +125,4 @@ scattered fields at arbitrary points.
    
 [DataStructures]: forDevelopers/DataStructures.md
 [libscuff]:       ../API/libscuff.md
-[lsInnards]:      http://homerreid.com/research/codes/scuff-EM/lsInnards.pdf
+[lsInnards]: /tex/lsInnards.pdf

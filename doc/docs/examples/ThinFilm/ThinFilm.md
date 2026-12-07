@@ -64,5 +64,5 @@ agreement with theory:
 ![Thin film H-field data](ThinFilmHField.png)
 
 [ExtendedGeometries]:                             ../../reference/Geometries.md#Extended
-[scuffTransmissionThinFilm]:                      http://homerreid.com/scuff-em/scuff-transmission/index.shtml#ThinFilm
-[scuffTransmission]:                              http://homerreid.com/scuff-em/scuff-transmission
+[scuffTransmissionThinFilm]:                      https://homerreid.github.io/scuff-em-documentation/applications/scuff-transmission/scuff-transmission/#ThinFilm
+[scuffTransmission]:                              https://homerreid.github.io/scuff-em-documentation/applications/scuff-transmission/scuff-transmission/

@@ -88,5 +88,10 @@
 [Python]:                       https://www.python.org
 [SciPy]:                        https://scipy.org
 
+[Ancillary]:                    /API/UtilityAPI.md
+[CXXExamples]:                  /HighLevelInterface/HighLevelInterface.md
+[IncFields]:                    /reference/IncidentFields.md
+[SublibraryAPI]:                /API/UtilityAPI.md
+
 [libMatProp]:                   https://github.com/texnokrates/scuff-em/tree/oc/libs/libMatProp
 [scuff-em]:                     https://github.com/texnokrates/scuff-em

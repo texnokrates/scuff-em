@@ -42,7 +42,7 @@ Readers should be aware that
 **the <span class=SC>scuff-em</span> high-level interface is a
 work in progress, and we welcome suggestions for how it could be made
 more convenient,** which may be contributed via 
-the [GitHub issues page](https://github.com/HomerReid/scuff-em/issues).
+the [GitHub issues page](https://github.com/texnokrates/scuff-em/issues).
 
 Note: Fans of the finite-difference solver [<span class=SC>meep</span>](https://meep.readthedocs.io)
 may note some parallels to the 

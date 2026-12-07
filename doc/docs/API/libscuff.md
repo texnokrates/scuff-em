@@ -25,7 +25,7 @@ uses a set of basis functions known as
 ["RWG functions"](http://dx.doi.org/10.1109/TAP.1982.1142818)
 for representing surface currents.) An `RWGGeometry`
 stores all necessary data on a scattering geometry described by a
-[`.scuffgeo` file](scuff-EM/reference/scuffEMGeometries.shtml),
+[`.scuffgeo` file](/reference/Geometries.md),
 and provides class methods for setting up, solving, and 
 procssing the solutions of scattering problems in that
 geometry.
@@ -64,6 +64,7 @@ Python code should include the line
 + [3. Core Library Reference: Ancillary routines][Ancillary]
 + [4. Core Library Reference: Utility sublibraries][SublibraryAPI]
 + [5. Core Library Reference: C++ examples][CXXExamples]
-+ [6. Core Library Reference: Python examples][PythonExamples]
+
+(The Python bindings of the upstream project are not part of this fork.)
 
 {!Links.md!}

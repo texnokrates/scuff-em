@@ -255,13 +255,16 @@ planewave acting simultaneously with the field of a point source.
 <a name="RollingYourOwn">
 ## Using incident fields in API programs
 
-Please see 
-[here][oldIncFieldPage]
-for further details and examples of how incident fields are manipulated in API codes, including an example of how to create your
-own custom-designed incident field.
+A full reference for the `IncField` class---including examples of how
+to create your own custom-designed incident field---has not yet been
+ported from the earlier (now offline) upstream documentation. For the
+time being, the [libscuff API reference][APIRef] and the description of
+[RHS assembly in the main-flow API reference][MainFlowAPI] document the
+most common operations.
 
 [scuffScatter]:                 ../applications/scuff-scatter/scuff-scatter.md
 [libscuff]:                     ../API/libscuff.md
+[APIRef]:                       ../API/libscuff.md
+[MainFlowAPI]:                  ../API/MainFlow.md
 [ComplexNumbers]:	        ../applications/GeneralReference.md#Complex
-[oldIncFieldPage]:              http://homerreid.com/scuff-em/libscuff/IncField.shtml
 [Implementation]:               ../forDevelopers/Implementation.md

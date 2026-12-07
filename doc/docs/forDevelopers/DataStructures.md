@@ -618,4 +618,4 @@ and, indeed, plugging in the numbers printed out above, we find
 {6.6e-02, 2.4e-06i} 
 = 2&bullet;0.02&bullet;( {-3.19,-7.95e-2i} - {-1.54,7.96e-2i} ).
 
-[lsInnards]: http://homerreid.com/research/codes/scuff-EM/lsInnards.pdf
+[lsInnards]: /tex/lsInnards.pdf

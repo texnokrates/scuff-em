@@ -433,5 +433,5 @@ is noticeable for the `Polar2` integration strategy.
 [scuffCas3D]:                  ../applications/scuff-cas3D/scuff-cas3D.md
 [scuffCaspol]:                 ../applications/scuff-caspol/scuff-caspol.md
 [scuffldos]:                   ../applications/scuff-ldos/scuff-ldos.md
-[CCQuadrature]:			http://homerreid.com/teaching/18.330/Notes/ClenshawCurtis.pdf
+[CCQuadrature]:			https://en.wikipedia.org/wiki/Clenshaw%E2%80%93Curtis_quadrature
 [HalfSpaceLDOS]:		../examples/HalfSpaceLDOS/HalfSpaceLDOS.md

@@ -10,16 +10,14 @@ to solve physics problems with known (usuallly analytical) solutions.
 One purpose of the test suite is to serve as battery of unit tests
 to catch bugs and regressions in the [[scuff-em]] development process.
 You can run the full unit-test suite in your local copy of the repository
-by saying `% make check` from the top of the source tree.
-The unit-tests are also incorporated into
-[Travis continuous-integration framework](https://travis-ci.org/)
-to run the test suite automatically whenever any new code is
-committed to the 
-[<span class=SC>scuff-em</span> Github repository](http://github.com/HomerReid/scuff-em);
-you can check the status of the test suite in the latest repository versions
-[here](https://travis-ci.org/HomerReid/scuff-em) or from the
-icon in the README section of the 
-[GitHub page](http://github.com/HomerReid/scuff-em).
+by configuring and building the source tree, then saying
+`% ctest --test-dir build` from the top level of the repository.
+The unit-tests are also run automatically via
+[GitHub Actions](https://github.com/texnokrates/scuff-em/actions)
+whenever any new code is committed to the 
+[<span class=SC>scuff-em</span> GitHub repository](https://github.com/texnokrates/scuff-em);
+you can check the status of recent test runs
+[here](https://github.com/texnokrates/scuff-em/actions).
 
 Beyond unit testing---which is really intended to catch minor things like
 inadvertent programming errors and missing files---the test suite is

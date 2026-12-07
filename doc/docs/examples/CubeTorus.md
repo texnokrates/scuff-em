@@ -2,6 +2,8 @@
 
 This section of the [[scuff-em]] documentation has not yet been
 ported from its earlier version. For the time being, please
-[access the earlier version of this section of the documentation.][EarlierVersion]
+[consult the archived upstream documentation][EarlierVersion]
+(the upstream project has been unmaintained since 2018; its
+documentation is frozen but still online).
 
-[EarlierVersion]: http://homerreid.dyndns.org/scuff-EM/scuff-cas3D/scuff-cas3D-Tutorial.shtml
+[EarlierVersion]: https://homerreid.github.io/scuff-em-documentation/examples/CubeTorus/

@@ -176,4 +176,4 @@ isotropically, while the Yagi antenna exhibits high directivity.
 ### Python-driven directivity optimization
 
 [SubstrateMemo]:	../../tex/StaticDielectricSubstrate.pdf
-[scuffRF]: 		http://homerreid.com/scuff-em/scuff-RF
+[scuffRF]: 		https://homerreid.github.io/scuff-em-documentation/applications/scuff-rf/scuff-rf/

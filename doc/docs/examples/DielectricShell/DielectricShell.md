@@ -85,9 +85,8 @@ which we will try to verify numerically.
 
 This calculation is slightly trickier than the last one, because [[scuff-scatter]] doesn't offer 
 command-line options for varying the dielectric constant of an object. One way around this is to 
-use the python interface to [[scuff-em]], as discussed 
-[on this page][PythonInterface].
-Here we will pursue a different solution involving a shell script that modifies 
+automate multiple [[scuff-em]] runs with a script.
+Here we will pursue a solution involving a shell script that modifies 
 the `.scuffgeo` file for each different value of ε we want to simulate. That script 
 looks like this:
 
@@ -120,6 +119,3 @@ coordinates of the origin.)
 The result of the calculation looks like this:
 
 ![Ez vs epsilon data](EzVsEps.png)
-
-
-[PythonInterface]:                http://homerreid.com/scuff-em/libscuff/python.shtml

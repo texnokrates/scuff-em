@@ -146,7 +146,7 @@ specified on the command line:
 
 (Note that we don't have to change the name of the cache file specified with the `Cache` 
 option; because we are using the same surface mesh as before, and because 
-[cached geometric data in <span class="SC">scuff-em</span> are independent of material properties](http://homerreid.com/scuff-em/reference/scuffEMMisc.shtml#Caching), 
+cached geometric data in <span class="SC">scuff-em</span> are independent of material properties, 
 we can take advantage of geometric data computed during the earlier run for the silicon carbide sphere.)
 
 Now our data look like this:
