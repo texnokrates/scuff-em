@@ -169,6 +169,7 @@ def main():
         write_square_msh(small, 1.0, 4)
         write_square_msh(big, 4.0, 16)
 
+        print("part A start", flush=True)
         # ---------------- A: reciprocity, sign, lossless, PEC-inert -----
         geoA = os.path.join(tmp, "pairA.scuffgeo")
         sheet_geo(geoA, "sq1.msh", "0.5+0.1i", -0.25, 0.25)
@@ -207,6 +208,7 @@ def main():
             data_rows = [l for l in f if l.strip() and not l.startswith("#")]
         assert not data_rows, "plain PEC surfaces must not act as sources"
 
+        print("part A passed", flush=True)
         # ---------------- B: absolute flux vs analytic PvH --------------
         geoB = os.path.join(tmp, "pairB.scuffgeo")
         sheet_geo(geoB, "sq4.msh", "0.5", -0.0625, 0.0625)
@@ -222,6 +224,7 @@ def main():
         assert_close("12 vs 21", sifB[12][0], sifB[21][0], 1e-5)
         assert_close("|11| vs 12", -sifB[11][0], sifB[12][0], 5e-2)
 
+        print("part B passed", flush=True)
         # ---------------- C: DSIPFT vs EMTPFT at wide separation --------
         geoC = os.path.join(tmp, "pairC.scuffgeo")
         sheet_geo(geoC, "sq1.msh", "0.5+0.1i", -2.0, 2.0)
@@ -244,6 +247,7 @@ def main():
         assert sifCdsi[11][0] > 0.0  # DSI self emission positive
         assert_close("DSI reciprocity", sifCdsi[12][0], sifCdsi[21][0], 1e-3)
 
+        print("part C passed", flush=True)
         # ---------------- D: OPFT NEQ gating + driven agreement ---------
         out = run([neq, "--geometry", "pairA.scuffgeo", "--Omega", "0.1",
                    "--OPFT", "--FileBase", "pairAop"], tmp)
@@ -280,6 +284,7 @@ def main():
                          rtol=0.0, atol=1e-15)
             assert v_emt[0] > 0.0
 
+        print("part D passed", flush=True)
         # ---------------- E: SRFlux between sheets -----------------------
         ep = os.path.join(tmp, "ep.txt")
         with open(ep, "w") as f:
@@ -311,6 +316,7 @@ def main():
                      sr[(-0.15, 0)][2], -sr[(0.15, 1)][2], 1e-2)
         assert (sr[(-0.15, 0)][2] > 0.0) == (sr[(0.0, 0)][2] > 0.0)
 
+        print("part E passed", flush=True)
         # ---------------- F: LATTICE + sheet rejected --------------------
         lat = os.path.join(tmp, "lat.scuffgeo")
         with open(lat, "w") as f:
@@ -336,6 +342,7 @@ def main():
             p = os.path.join(tmp, name)
             assert os.path.exists(p) and os.path.getsize(p) > 100, name
 
+    print("part F/G passed", flush=True)
     print("TestScuffNEQImpedance: all checks passed")
 
 

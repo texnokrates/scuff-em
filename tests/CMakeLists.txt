@@ -265,7 +265,10 @@ if(BUILD_TESTING)
         "$<TARGET_FILE:scuff-neq>"
         "$<TARGET_FILE:scuff-scatter>"
     )
-    set_tests_properties(ScuffNEQImpedance PROPERTIES TIMEOUT 900)
+    # The 4x4-sheet analytic part is O(N^2) and takes ~17 min under the
+    # ASan+UBSan trees (build-full/build-min), so allow headroom over the
+    # usual 900 s.
+    set_tests_properties(ScuffNEQImpedance PROPERTIES TIMEOUT 2400)
 
     # Regression test for scuff-scatter PFT methods with multiple summed
     # incident fields: EMTPFT/MomentPFT extinction must sum over the whole
