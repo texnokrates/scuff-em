@@ -2,7 +2,7 @@
 
 Triage of open issues on <https://github.com/HomerReid/scuff-em/issues> as of 2026-12-03 (102 open non-PR issues total; 19 installation/packaging/build-environment issues excluded, along with pure usage/documentation/Python-wrapper questions).
 
-Evaluated against our fork on branch `oc`: initial triage at commit `19047869`; all fixes listed in section 2 are merged into `oc` (latest fix-bearing merge `cc43b903`). Re-verified 2026-12-21: no upstream-issue fixes landed after the 2026-12-06 batch, and the open-issue claims below were re-checked against current code.
+Evaluated against our fork on branch `oc`: initial triage at commit `19047869`; all fixes listed in section 2 are merged into `oc` (latest fix-bearing merge `cc43b903`). Re-verified 2026-12-21: the open-issue claims below were re-checked against current code; the 2026-12-21 seventh batch (section 2g) then fixed #117.
 
 Document layout: remaining/open issues first (section 1), fixed issues last (section 2, in chronological fix batches).
 
@@ -12,22 +12,14 @@ Document layout: remaining/open issues first (section 1), fixed issues last (sec
 
 | Status | Issues |
 |---|---|
-| **Reproduced / Confirmed still present** | #117 |
 | **Open functionality gaps** | #173, #143, #44/#38 |
 | **Partially addressed in our fork** | #22, #18, #141, #236/#211/#145 (`scuff-rf` substrate half landed 2026-12-06; `scuff-ldos`/`scuff-scatter` halves still open) |
 | **Not yet tested (nontrivial / needs full repro)** | #247, #243, #208, #171, #144, #139, #130, #120, #96, #82, #64, #58, #57, #29, #24 |
-| **Fixed in our fork** | #250/#184 (GMSH MSH v4), #246 (`scuff-integrate` `.SRFlux` `DataColumn 0`), #245 (`--TransFile` in `scuff-scatter` & `scuff-ldos`), #217 (`LATTICE` in `scuff-neq` + periodic `libscuff`/`libTriInt` fixes), #231 (`scuff-rf` `--FVMesh`), #190 (`scuff-rf` port files), #237/#229/#180 (`scuff-integrate` `.SIFlux` integration), #47 (LU-factorized `HMatrix` HDF5 round trip), #234 (`scuff-rf` NULL `FILE*` on unwritable output paths), #218 (1D Ewald `EOpt` overflow for fine 1D periodic fibers), #155 (`scuff-neq` `--DSIPoints`/`--DSIMesh` dispatch + unchecked file opens), #232 (EMTPFT/MomentPFT extinction with multiple incident fields), #115 (`scuff-neq` `--PlotFlux` with `--EMTPFT`), #54 (CRLF input files), #98 (magnetic-dipole point sources in `scuff-scatter`) |
+| **Fixed in our fork** | #250/#184 (GMSH MSH v4), #246 (`scuff-integrate` `.SRFlux` `DataColumn 0`), #245 (`--TransFile` in `scuff-scatter` & `scuff-ldos`), #217 (`LATTICE` in `scuff-neq` + periodic `libscuff`/`libTriInt` fixes), #231 (`scuff-rf` `--FVMesh`), #190 (`scuff-rf` port files), #237/#229/#180 (`scuff-integrate` `.SIFlux` integration), #47 (LU-factorized `HMatrix` HDF5 round trip), #234 (`scuff-rf` NULL `FILE*` on unwritable output paths), #218 (1D Ewald `EOpt` overflow for fine 1D periodic fibers), #155 (`scuff-neq` `--DSIPoints`/`--DSIMesh` dispatch + unchecked file opens), #232 (EMTPFT/MomentPFT extinction with multiple incident fields), #115 (`scuff-neq` `--PlotFlux` with `--EMTPFT`), #54 (CRLF input files), #98 (magnetic-dipole point sources in `scuff-scatter`), #117 (`SURFACE_IMPEDANCE` sheets as thermal sources in `scuff-neq`) |
 
 ---
 
 ## 1. Open Issues
-
-### 1a. Confirmed still present
-
-#### #117 — `scuff-neq` support for `SURFACE_IMPEDANCE` as thermal sources
-- **Link:** <https://github.com/HomerReid/scuff-em/issues/117>
-- **Summary:** `scuff-neq` skips all surfaces with `IsPEC == true` when deciding which surfaces act as thermal sources, which also excludes finite-impedance (`SURFACE_IMPEDANCE`) sheets from acting as thermal emitters.
-- **Status:** **Still open** on `oc` (re-verified 2026-12-21: the skip lives in `IsActiveSource()` at `applications/scuff-neq/WriteFlux.cc:248`).
 
 ### 1b. Important functionality gaps
 
@@ -333,3 +325,11 @@ Document layout: remaining/open issues first (section 1), fixed issues last (sec
   3. An `--IFFile` `MPS` line reproduces the `--mdLocation`/`--mdStrength` run exactly (all four methods, all eight columns, 1e-9 — same chain construction in `libIncField`).
   4. CLI agreement rule: `--mdLocation` without `--mdStrength` exits nonzero.
   - Green on `build-full`/`build-min` (ASan+UBSan; 17/19 in-suite under a heavy co-user load spike, with the two longest tests `PeriodicNEQ` and `MagneticDipole` re-verified passing individually — 38 s for the latter — i.e. all 19 pass on both trees) and standalone on `build-clang-pthreads` (~4 min serial backend; the test's ctest `TIMEOUT` is 900 s for that tree's full-suite runs). clang-tidy-23 changed-lines ratchet clean with the `--gcc-install-dir` pin — note this TU carries no `~/.local` `-I` flag yet unpinned runs still emit the documented bogus `cppcoreguidelines-init-variables` warnings on `new`-initialized locals, so the pin matters beyond the libGDSII-include case.
+
+### 2g. Seventh batch (2026-12-21)
+
+#### #117 — `SURFACE_IMPEDANCE` sheets as thermal sources in `scuff-neq`
+- **Link:** <https://github.com/HomerReid/scuff-em/issues/117>
+- **Summary:** `scuff-neq` skipped every `IsPEC` surface when selecting thermal sources (`IsActiveSource()`), silently excluding finite-impedance (graphene-like) `SURFACE_IMPEDANCE` sheets as thermal emitters.
+- **Fixes (2026-12-21):** sheets are now admitted as sources; the bare dressed-Rytov block is the symmetrized surface-impedance BEM contribution `sym(-Zeta*<b_a|b_b>) = -Re(Zeta)*O` (FDT dissipative kernel), dressed and traced identically to the dielectric path. En route: the dressed-Rytov branch of `GetKNBilinears` ignored its `IsPEC` flags and mis-indexed the (nonexistent) magnetic slots of every PEC-family surface (silently corrupting FSC-mode EMT/DSI/SRFlux bilinears on any geometry with PEC surfaces); the DSI/SRFlux paths' blanket "not implemented for PEC bodies" abort was lifted with correct flag passing; scuff-neq's `UndoSCUFFMatrixTransformation` became surface-type aware (the fixed 2-slot stride corrupted matrices containing PEC blocks); `GetOPFT` evaluates `Zeta` per edge pair at the shared-panel centroid (fixing the documented spatially-varying FIXME) and its Ohmic sheet term is gated to driven mode (in FSC mode it double-counts the bare-noise self-dissipation; sheet destinations report 0 there with a warning, and EMT/DSI are the supported methods); LATTICE+sheet geometries are rejected by `scuff-neq` because the periodic assembly drops the sheet term. Full design/derivation and verification in `scuff-neq-impedance-sheets-2026-12-21.md`.
+- **Verification:** new CTest `tests/TestScuffNEQImpedance.py` (`ScuffNEQImpedance`): reciprocity/symmetry/`PScat==-PAbs` identities, lossless-sheet exactly-zero emission, plain-PEC inertness, absolute two-sheet flux vs the analytic Polder–van Hove two-channel evanescent integral (20% tol), DSI-vs-EMT cross-flux agreement (2.5e-5 relative at d=4), OPFT NEQ gating, driven EMT=OPFT equality, SRFlux mirror identities, LATTICE rejection, `--PlotFlux` outputs. New `Geometry` unit test `TestImpedanceSheetRytov`. Full CTest 23/23 on `build/`; golden suites (Mie, PeriodicNEQ, ScuffNEQ*) unchanged; clang-tidy 18/23 ratchet clean.
