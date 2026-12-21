@@ -295,6 +295,20 @@ if(BUILD_TESTING)
     )
     set_tests_properties(ScuffNEQPlotFlux PROPERTIES TIMEOUT 300)
 
+    # Regression test for SURFACE_IMPEDANCE sheets as scuff-neq thermal
+    # sources (upstream issue #117): EMT-method sheet emission with
+    # reciprocity, exact lossless-sheet vanishing, PEC-limit behavior,
+    # and rejection of the not-yet-supported OPFT/DSI/SRFlux paths.
+    add_test(NAME ScuffNEQSheets
+      COMMAND "${CMAKE_COMMAND}" -E env
+        "OMP_NUM_THREADS=${SCUFF_TEST_OMP_THREADS}"
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/TestScuffNEQSheets.py"
+        "$<TARGET_FILE:scuff-neq>"
+        "$<TARGET_FILE:scuff-scatter>"
+    )
+    set_tests_properties(ScuffNEQSheets PROPERTIES TIMEOUT 600)
+
     # Regression test for scuff-static with Windows (CRLF) line endings
     # in excitation and potential files (upstream issue #54).
     add_test(NAME ScuffStatic
