@@ -372,40 +372,7 @@ void AddSurfaceZetaContributionToBEMMatrix(GetSSIArgStruct *Args)
       // of the dimensionless surface impedance at the centroid
       // of the common panel (if there was only one common panel)
       // or of the common edge if there were two common panels.
-      RWGEdge *EAlpha = S->Edges[neAlpha];
-      RWGEdge *EBeta  = S->Edges[neBeta];
-      double *X = EAlpha->Centroid;
-      if (neAlpha==neBeta)
-       {
-         X = EAlpha->Centroid;
-       }
-      else if (    EAlpha->iPPanel==EBeta->iPPanel 
-                || EAlpha->iPPanel==EBeta->iMPanel 
-              )
-       {
-        X = S->Panels[EAlpha->iPPanel]->Centroid;
-       }
-      else if ( (EAlpha->iMPanel!=-1) && 
-                (    (EAlpha->iMPanel==EBeta->iPPanel) 
-                  || (EAlpha->iMPanel==EBeta->iMPanel) 
-                ) 
-              ) 
-       {
-         X = S->Panels[EAlpha->iMPanel]->Centroid;
-       };
-
-
-      char *ParmNames[4]={ const_cast<char *>("w"), 
-                           const_cast<char *>("x"), 
-                           const_cast<char *>("y"), 
-                           const_cast<char *>("z") 
-                         };
-      cdouble ParmValues[4];
-      ParmValues[0] = Args->Omega*MatProp::FreqUnit;
-      ParmValues[1] = X[0];
-      ParmValues[2] = X[1];
-      ParmValues[3] = X[2];
-      cdouble Zeta=cevaluator_evaluate(S->SurfaceZeta, 4, ParmNames, ParmValues);
+      cdouble Zeta=S->GetZeta(Args->Omega, S->GetEdgePairPoint(neAlpha,neBeta));
 
       if (neAlpha==0 && neBeta==neAlpha)
        Log("Zeta = %s ",CD2S(Zeta));
@@ -415,13 +382,37 @@ void AddSurfaceZetaContributionToBEMMatrix(GetSSIArgStruct *Args)
          if (neAlpha!=neBeta)
           B->AddEntry(Offset+neBeta, Offset+neAlpha, -1.0*Zeta*Overlap);
        };
-      
+
     };
 
 }
 
-/***************************************************************/  
-/***************************************************************/  
+/***************************************************************/
+/* Fill B with the surface-impedance (Zeta) contribution that   */
+/* AddSurfaceZetaContributionToBEMMatrix stamps into the diagonal*/
+/* BEM block of a PEC SURFACE_IMPEDANCE surface:                 */
+/*   B(a,b) = -Zeta(X_ab) * <b_a | b_b>                          */
+/* B must be a zeroed NumEdges x NumEdges complex matrix owned   */
+/* by the caller. This block is exactly the sheet's fluctuating- */
+/* source kernel for the dressed-Rytov matrix in the fluctuating-*/
+/* surface-current formalism (its Hermitian symmetrization picks */
+/* out the dissipative Re(Zeta) part).                           */
+/***************************************************************/
+void GetSurfaceZetaBEMBlock(RWGSurface *S, cdouble Omega, HMatrix *B)
+{
+  if (S->SurfaceZeta==nullptr || !(S->IsPEC))
+   return;
+  GetSSIArgStruct MyArgs, *Args=&MyArgs;
+  InitGetSSIArgs(Args);
+  Args->Sa     = Args->Sb = S;
+  Args->Omega  = Omega;
+  Args->B      = B;
+  Args->RowOffset = Args->ColOffset = 0;
+  AddSurfaceZetaContributionToBEMMatrix(Args);
+}
+
+/***************************************************************/
+/***************************************************************/
 /***************************************************************/
 void GetSurfaceSurfaceInteractions(GetSSIArgStruct *Args)
 { 

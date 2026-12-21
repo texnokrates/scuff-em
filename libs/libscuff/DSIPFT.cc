@@ -70,13 +70,12 @@ void GetSRFluxTrace(RWGGeometry *G, HMatrix *XMatrix, cdouble Omega,
                     double *kBloch, HMatrix *RFMatrix, bool RFMatrixDirty)
 {
   /***************************************************************/
-  /* FIXME ? *****************************************************/
+  /* the edge-by-edge bilinears below are evaluated through      */
+  /* GetKNBilinears with the actual per-surface IsPEC flags: PEC */
+  /* and SURFACE_IMPEDANCE sheets contribute their electric-     */
+  /* current (K) correlations only, since they carry no magnetic */
+  /* surface currents.                                           */
   /***************************************************************/
-  for(int ns=0; ns<G->NumSurfaces; ns++)
-   if (G->Surfaces[ns]->IsPEC)
-    ErrExit("GetSRFluxTrace not implemented for PEC bodies");
-  bool IsPECA=false;
-  bool IsPECB=false;
 
   /***************************************************************/
   /* the caller's FMatrix must have the right dimensions; use    */
@@ -163,7 +162,9 @@ void GetSRFluxTrace(RWGGeometry *G, HMatrix *XMatrix, cdouble Omega,
 
          cdouble Bilinears[4];
          GetKNBilinears(nullptr, DRMatrix,
-                        IsPECA, KNIndexA, IsPECB, KNIndexB, Bilinears);
+                        G->Surfaces[nsa]->IsPEC, KNIndexA,
+                        G->Surfaces[nsb]->IsPEC, KNIndexB,
+                        Bilinears);
          cdouble KK=Bilinears[0];
          cdouble KN=Bilinears[1]/(-1.0*ZVAC);
          cdouble NK=Bilinears[2]/(-1.0*ZVAC);

@@ -280,22 +280,22 @@ void GetOPFT(RWGGeometry *G, int SurfaceIndex, cdouble Omega,
   k2 *= Eps*Mu;
   ZZ *= sqrt(Mu/Eps);
 
-  // 20151003 surface-conductivity contribution to absorbed power
-  cdouble ZS = 0.0;
-  if (S->SurfaceZeta)
-   {  char *ParmNames[4]={ const_cast<char *>("w"), 
-                           const_cast<char *>("x"), 
-                           const_cast<char *>("y"), 
-                           const_cast<char *>("z") 
-                         };
-      cdouble ParmValues[4];
-      ParmValues[0] = Omega*MatProp::FreqUnit;
-// FIXME this doesn't account for spatially-varying surface impedance
-      ParmValues[1] = 0.0;
-      ParmValues[2] = 0.0;
-      ParmValues[3] = 0.0;
-      ZS=ZVAC*cevaluator_evaluate(S->SurfaceZeta, 4, ParmNames, ParmValues);
-   };
+  // 20151003 surface-conductivity contribution to absorbed power:
+  // the sheet impedance Zeta is evaluated per edge pair at the pair's
+  // representative point (shared-panel centroid), which correctly
+  // accounts for spatially varying surface impedances and for
+  // geometrical transformations applied to the surface
+  const bool HaveZeta = (S->SurfaceZeta != nullptr);
+  if (HaveZeta && DRMatrix)
+   {
+     static bool Warned=false;
+     if (!Warned)
+      { Warned=true;
+        Warn("GetOPFT: absorbed power at SURFACE_IMPEDANCE surfaces is "
+             "not supported in fluctuation-correlation (dressed-Rytov) mode; "
+             "reports 0. Use the EMT or DSI PFT methods for such geometries.");
+      }
+   }
 
   /*--------------------------------------------------------------*/
   /*- initialize edge-by-edge contributions to zero --------------*/
@@ -356,9 +356,21 @@ void GetOPFT(RWGGeometry *G, int SurfaceIndex, cdouble Omega,
      // power
      double dPAbs = 0.25*real( (KN-NK) * Overlaps[OVERLAP_CROSS] );
 
-     // 20151003 surface-conductivity contribution to absorbed power
-     if (ZS!=0.0)
-      dPAbs += 0.5*real(KK*ZS)*Overlaps[OVERLAP_OVERLAP];
+     // 20151003 surface-conductivity contribution to absorbed power.
+     // In the driven case this is the exact Ohmic loss 1/2 Re(E_par.K*).
+     // In fluctuation-correlation (dressed-Rytov, DRMatrix) mode the
+     // overlap method's destination kernel is a pure field-flux bilinear;
+     // the closed-form Ohmic substitution there would additionally pick
+     // up the uncancelled self-dissipation of the bare noise current,
+     // grossly overestimating the destination self-absorbed power. The
+     // field-flux overlap kernel for impedance sheets is not available
+     // in this routine, so the sheet term is applied only when a driven
+     // KN vector is supplied. (For NEQ sheet geometries, the EMT and
+     // DSI methods compute the destination flux correctly.)
+     if (HaveZeta && DRMatrix==nullptr)
+      { cdouble ZS = ZVAC*S->GetZeta(Omega, S->GetEdgePairPoint(nea,neb));
+        dPAbs += 0.5*real(KK*ZS)*Overlaps[OVERLAP_OVERLAP];
+      }
 
      // force, torque
      double dF[3], dTau[3];

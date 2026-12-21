@@ -271,6 +271,11 @@ void InitGetSSIArgs(GetSSIArgStruct *Args);
 void GetSurfaceSurfaceInteractions(GetSSIArgStruct *Args);
 void AddSurfaceZetaContributionToBEMMatrix(GetSSIArgStruct *Args);
 
+// fill a zeroed NumEdges x NumEdges complex matrix with the
+// surface-impedance contribution to the diagonal BEM block of a
+// PEC SURFACE_IMPEDANCE surface (see SurfaceSurfaceInteractions.cc)
+void GetSurfaceZetaBEMBlock(RWGSurface *S, cdouble Omega, HMatrix *B);
+
 /***************************************************************/
 /* 2. definition of data structures and methods for working    */
 /*    with frequency-independent panel-panel integrals (FIPPIs)*/
