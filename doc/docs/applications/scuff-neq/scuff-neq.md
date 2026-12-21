@@ -205,6 +205,30 @@ the separate [[scuff-integrate]] utility to evaluate
 the actual $\omega$ integrals and compute thermally-averaged 
 power, force, and torque quantities at various temperatures.
 
+### Impedance sheets as thermal sources
+
+Surfaces carrying a ``SURFACE_IMPEDANCE`` specification (imperfectly
+conducting, graphene-like sheets modeled by an impedance boundary
+condition; see [Geometries](../../reference/Geometries.md)) act as
+thermal source and destination bodies in [[scuff-neq]], alongside
+ordinary lossy-dielectric bodies. The fluctuation-dissipation theorem
+assigns such a sheet a *dressed Rytov matrix* constructed from the
+symmetrized surface-impedance contribution to the BEM matrix, which
+reduces to the dissipative sheet kernel
+$-\mathrm{Re}(\zeta)\,\langle b_a | b_b \rangle$; a lossless
+(purely imaginary $\zeta$) sheet emits and absorbs nothing, and plain
+PEC surfaces remain inert.
+
+For sheet-containing geometries the `--EMTPFT` (default) and
+`--DSIPFT` methods compute the destination-flux columns; `--OPFT`
+reports zero absorbed power at sheet destinations (its overlap kernel
+has no dressed-Rytov form for impedance surfaces) and prints a
+warning. `--EPFile` spatially-resolved fluxes (`--DSIPFT`) are
+supported. Note that `LATTICE` geometries with `SURFACE_IMPEDANCE`
+surfaces are rejected by [[scuff-neq]], since the periodic BEM
+assembly currently omits the sheet-impedance contribution.
+(Upstream issue #117.)
+
 <a name="CommandLineOptions"></a>
 ## 2. <span class="SC">scuff-neq</span> command-line options
 
