@@ -9,10 +9,12 @@
 # term of their BEM self-block (the sheet counterpart of the interior-medium
 # Sym(TInt) volume-body rule; Rodriguez, Reid & Johnson, PRB 88, 054305).
 #
-# The dressed-Rytov trace formulas for one-region surfaces are validated
-# here for the EMT method only (the OPFT and DSI/SRFlux trace machinery
-# does not yet support sheet thermal sources; the last check verifies that
-# scuff-neq rejects those combinations instead of returning wrong numbers).
+# The EMT method is the primary validation target here; the DSI and
+# SRFlux trace machinery supports sheet sources as well (merged PEC-aware
+# bilinear indexing, regression-tested against EMT in
+# TestScuffNEQImpedance.py), while the overlap (OPFT) method gates its
+# Ohmic sheet term to driven mode and reports zero absorbed power at
+# sheet destinations with a warning.  The last check pins this behavior.
 #
 # Checks:
 #  1. Sheet + lossy dielectric octahedron (--EMTPFT): reciprocity of the
@@ -27,8 +29,10 @@
 #  4. PEC-limit sheet (Zeta = 1e-6): thermal emission vanishes relative to
 #     the resistive case, and its deterministic scattering matches a true
 #     PEC plate.
-#  5. Unsupported method/option rejection for sheet geometries, while
-#     sheet-free geometries still accept all methods.
+#  5. Post-merge method-scope behavior for sheet geometries: DSI and
+#     SRFlux runs succeed, OPFT succeeds with the gating warning and
+#     zero sheet-destination rows, while sheet-free geometries are
+#     unaffected.
 
 import math
 import os
@@ -132,12 +136,16 @@ def run_cmd(cmd, cwd):
         )
 
 
-def run_expect_fail(cmd, cwd):
+def run_cmd_capture(cmd, cwd):
+    """run to completion (must succeed) and return combined output."""
     proc = subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE, text=True)
-    if proc.returncode == 0:
-        raise AssertionError(f"Expected nonzero exit for: {' '.join(cmd)}")
-    return proc.stdout + proc.stderr
+                          stderr=subprocess.STDOUT, text=True)
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"Command failed (rc={proc.returncode}): {' '.join(cmd)}\n"
+            f"OUTPUT:\n{proc.stdout}"
+        )
+    return proc.stdout
 
 
 def parse_siflux(path):
@@ -197,6 +205,7 @@ def main():
         run_cmd([scuff_neq, "--geometry", geo, "--Omega", "0.3",
                  "--EMTPFT", "--FileBase", "shoct"], tmp)
         rows = parse_siflux(os.path.join(tmp, "shoct.SIFlux.EMTPFT"))
+        rows_emt1 = rows  # check 5 compares DSI against these
         if set(rows) != {(1, 1), (1, 2), (2, 1), (2, 2)}:
             raise AssertionError(f"missing SIFlux rows: {sorted(rows)}")
         assert_close("reciprocity PAbs(1,2) vs (2,1)",
@@ -303,25 +312,64 @@ def main():
                          pft_zt[nq], pft_pec[nq], rtol=1e-2)
 
         # ------------------------------------------------------------------
-        # 5. unsupported method / option rejection for sheet geometries,
-        #    while sheet-free geometries still accept all methods
+        # 5. merged method-scope behavior for sheet geometries: DSI and
+        #    SRFlux are supported (PEC-aware dressed-Rytov bilinears),
+        #    OPFT completes with the gating warning and vanishing
+        #    zero sheet-destination rows; sheet-free geometries accept everything
         # ------------------------------------------------------------------
         geo = os.path.join(tmp, "SheetOct.scuffgeo")
-        for args in (
-            ["--OPFT"],
-            ["--DSIPoints", "50"],
-            ["--DSIMesh", "plate.msh"],
-            ["--EMTPFT", "--EPFile", "ep.dat"],
-        ):
-            with open(os.path.join(tmp, "ep.dat"), "w", encoding="utf-8") as f:
-                f.write("0.25 0.25 0.5\n")
-            out = run_expect_fail(
-                [scuff_neq, "--geometry", geo, "--Omega", "0.3",
-                 "--FileBase", "guard"] + args, tmp)
-            if "SURFACE_IMPEDANCE" not in out:
+        with open(os.path.join(tmp, "ep.dat"), "w", encoding="utf-8") as f:
+            f.write("0.25 0.25 0.5\n")
+
+        # DSI with a sheet source and a sheet destination must run. Only
+        # the octahedron-DESTINATION cross row is compared: the DSI
+        # bounding sphere must enclose the destination alone, which at
+        # this spacing holds for the octahedron but NOT for the sheet
+        # (the octahedron intersects any sphere adapted to a 1x1 sheet,
+        # and its own DSI rows then overcount). Sign conventions differ
+        # per method (DSI reports outward flux, see TestScuffNEQDSI.py);
+        # only magnitudes are compared.
+        run_cmd([scuff_neq, "--geometry", geo, "--Omega", "0.3",
+                 "--DSIPoints", "50", "--FileBase", "dsi"], tmp)
+        dsi_files = [f for f in os.listdir(tmp)
+                     if f.startswith("dsi.SIFlux.")]
+        if not dsi_files:
+            raise AssertionError("no dsi.SIFlux.* output for sheet geometry")
+        rows_dsi = parse_siflux(os.path.join(tmp, sorted(dsi_files)[0]))
+        assert_close("DSI vs EMT cross flux magnitude",
+                     abs(rows_dsi[(1, 2)][0]), abs(rows_emt1[(1, 2)][0]), 5e-2)
+
+        # SRFlux (EPFile via the DSI machinery) with sheet sources must run
+        run_cmd([scuff_neq, "--geometry", geo, "--Omega", "0.3",
+                 "--DSIPoints", "50", "--EPFile", "ep.dat",
+                 "--FileBase", "sr"], tmp)
+        if not os.path.exists(os.path.join(tmp, "sr.SRFlux")):
+            raise AssertionError("SRFlux output missing for sheet geometry")
+
+        # OPFT: runs, warns about the gated sheet term, and reports
+        # vanishing absorbed power on sheet-DESTINATION rows (the gated
+        # one-region kernel is the destination-side Ohmic sheet term;
+        # with sheet 1 = source and octahedron 2 = source, destination
+        # 1 is the sheet in rows (1,1) and (2,1))
+        out_opft = run_cmd_capture(
+            [scuff_neq, "--geometry", geo, "--Omega", "0.3",
+             "--OPFT", "--FileBase", "opft"], tmp)
+        if "SURFACE_IMPEDANCE" not in out_opft:
+            raise AssertionError(
+                f"OPFT sheet gating warning missing:\n{out_opft}")
+        rows_opft = parse_siflux(os.path.join(tmp, "opft.SIFlux.OPFT"))
+        for key in ((1, 1), (2, 1)):
+            if abs(rows_opft[key][0]) > 1e-12:
                 raise AssertionError(
-                    f"guard rejection for {' '.join(args)} lacks explanation:\n{out}"
-                )
+                    f"OPFT sheet-destination row {key} not gated to zero: "
+                    f"{rows_opft[key][0]:.6e}")
+        # the volume-destination rows remain finite and nonzero (octahedron
+        # absorbs from the sheet: rows (1,2), and self (2,2))
+        for key in ((1, 2), (2, 2)):
+            v = rows_opft[key][0]
+            if not math.isfinite(v) or abs(v) < 1e-9:
+                raise AssertionError(
+                    f"OPFT volume-destination row {key}: {v:.6e}")
 
         geo = os.path.join(tmp, "OctaOnly.scuffgeo")
         with open(geo, "w", encoding="utf-8") as f:
