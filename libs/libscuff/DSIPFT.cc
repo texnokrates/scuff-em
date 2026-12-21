@@ -159,34 +159,43 @@ void GetSRFluxTrace(RWGGeometry *G, HMatrix *XMatrix, cdouble Omega,
          int nsa, nea, nsb, neb, KNIndexA, KNIndexB;
          G->ResolveEdge(neaTot, &nsa, &nea, &KNIndexA);
          G->ResolveEdge(nebTot, &nsb, &neb, &KNIndexB);
+         // PEC-family surfaces (plain PEC or SURFACE_IMPEDANCE sheets)
+         // carry a single K basis function per edge; their "magnetic
+         // slot" (+1) belongs to the next edge (or, for the very last
+         // edge, lies past the RF matrix) and must not be read at all,
+         // even multiplied by a vanishing coefficient.
+         const bool Peca = G->Surfaces[nsa]->IsPEC;
+         const bool Pecb = G->Surfaces[nsb]->IsPEC;
 
          cdouble Bilinears[4];
          GetKNBilinears(nullptr, DRMatrix,
-                        G->Surfaces[nsa]->IsPEC, KNIndexA,
-                        G->Surfaces[nsb]->IsPEC, KNIndexB,
-                        Bilinears);
+                        Peca, KNIndexA, Pecb, KNIndexB, Bilinears);
          cdouble KK=Bilinears[0];
          cdouble KN=Bilinears[1]/(-1.0*ZVAC);
          cdouble NK=Bilinears[2]/(-1.0*ZVAC);
          cdouble NN=Bilinears[3]/(ZVAC*ZVAC);
- 
+
          cdouble EE[3][3], EH[3][3], HH[3][3];
          for(int Mu=0; Mu<3; Mu++)
           for(int Nu=0; Nu<3; Nu++)
-           { EE[Mu][Nu] =  KK*conj(EKN[Mu][KNIndexA+0])*EKN[Nu][KNIndexB+0]
-                          +KN*conj(EKN[Mu][KNIndexA+0])*EKN[Nu][KNIndexB+1]
-                          +NK*conj(EKN[Mu][KNIndexA+1])*EKN[Nu][KNIndexB+0]
-                          +NN*conj(EKN[Mu][KNIndexA+1])*EKN[Nu][KNIndexB+1];
+           { // E- and H-field columns of the two edges; the (+1)
+             // magnetic-current columns exist only for dielectric edges
+             cdouble eA0=conj(EKN[Mu][KNIndexA]), hA0=conj(HKN[Mu][KNIndexA]);
+             cdouble eA1=Peca?eA0:conj(EKN[Mu][KNIndexA+1]);
+             cdouble hA1=Peca?hA0:conj(HKN[Mu][KNIndexA+1]);
+             cdouble eB0=EKN[Nu][KNIndexB],       hB0=HKN[Nu][KNIndexB];
+             cdouble eB1=Pecb?eB0:EKN[Nu][KNIndexB+1];
+             cdouble hB1=Pecb?hB0:HKN[Nu][KNIndexB+1];
+             // (for PEC edges the KN/NK/NN coefficients vanish, so the
+             // duplicated placeholder columns above never contribute)
+             EE[Mu][Nu] = KK*eA0*eB0 + KN*eA0*eB1
+                        + NK*eA1*eB0 + NN*eA1*eB1;
 
-             EH[Mu][Nu] =  KK*conj(EKN[Mu][KNIndexA+0])*HKN[Nu][KNIndexB+0]
-                          +KN*conj(EKN[Mu][KNIndexA+0])*HKN[Nu][KNIndexB+1]
-                          +NK*conj(EKN[Mu][KNIndexA+1])*HKN[Nu][KNIndexB+0]
-                          +NN*conj(EKN[Mu][KNIndexA+1])*HKN[Nu][KNIndexB+1];
+             EH[Mu][Nu] = KK*eA0*hB0 + KN*eA0*hB1
+                        + NK*eA1*hB0 + NN*eA1*hB1;
 
-             HH[Mu][Nu] =  KK*conj(HKN[Mu][KNIndexA+0])*HKN[Nu][KNIndexB+0]
-                          +KN*conj(HKN[Mu][KNIndexA+0])*HKN[Nu][KNIndexB+1]
-                          +NK*conj(HKN[Mu][KNIndexA+1])*HKN[Nu][KNIndexB+0]
-                          +NN*conj(HKN[Mu][KNIndexA+1])*HKN[Nu][KNIndexB+1];
+             HH[Mu][Nu] = KK*hA0*hB0 + KN*hA0*hB1
+                        + NK*hA1*hB0 + NN*hA1*hB1;
            }
 
          cdouble Trace, PV[3], MST[3][3];
