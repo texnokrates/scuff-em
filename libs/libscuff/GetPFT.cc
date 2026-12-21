@@ -120,16 +120,15 @@ void GetKNBilinears(HVector *KNVector, HMatrix *DRMatrix,
      NN = conj(nAlpha) * nBeta;
    }
   else
-   {
-     /* the DR matrix follows the BEM-matrix KN layout, in which PEC
-        and impedance-sheet surfaces carry electric-current
-        coefficients only (stored at stride 1, with no
-        magnetic-current entries) */
+   { // the dressed-Rytov (fluctuation-correlation) matrix: each edge has
+     // a K slot at KNIndex, plus an N slot at KNIndex+1 only on non-PEC
+     // surfaces; PEC/SURFACE_IMPEDANCE sheets carry no magnetic current,
+     // so bilinears involving their (nonexistent) N slots must vanish
+     // (mirroring the corresponding KNVector branches above).
      KK = DRMatrix->GetEntry(KNIndexB+0, KNIndexA+0);
-     KN = IsPECB ? cdouble(0.0,0.0) : DRMatrix->GetEntry(KNIndexB+1, KNIndexA+0);
-     NK = IsPECA ? cdouble(0.0,0.0) : DRMatrix->GetEntry(KNIndexB+0, KNIndexA+1);
-     NN = (IsPECA || IsPECB) ? cdouble(0.0,0.0)
-                             : DRMatrix->GetEntry(KNIndexB+1, KNIndexA+1);
+     KN = IsPECB ? 0.0 : DRMatrix->GetEntry(KNIndexB+1, KNIndexA+0);
+     NK = IsPECA ? 0.0 : DRMatrix->GetEntry(KNIndexB+0, KNIndexA+1);
+     NN = (IsPECA || IsPECB) ? 0.0 : DRMatrix->GetEntry(KNIndexB+1, KNIndexA+1);
    }
 
   Bilinears[0]=KK;

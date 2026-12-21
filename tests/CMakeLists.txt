@@ -253,6 +253,23 @@ if(BUILD_TESTING)
     )
     set_tests_properties(ScuffNEQDSI PROPERTIES TIMEOUT 900)
 
+    # Regression test for SURFACE_IMPEDANCE sheets as thermal sources and
+    # destinations in scuff-neq (upstream issue #117): dressed-Rytov sheet
+    # source, PEC-aware FSC bilinear indexing, analytic two-sheet PvH flux,
+    # DSIPFT-vs-EMTPFT cross agreement, OPFT NEQ gating, LATTICE rejection.
+    add_test(NAME ScuffNEQImpedance
+      COMMAND "${CMAKE_COMMAND}" -E env
+        "OMP_NUM_THREADS=${SCUFF_TEST_OMP_THREADS}"
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/TestScuffNEQImpedance.py"
+        "$<TARGET_FILE:scuff-neq>"
+        "$<TARGET_FILE:scuff-scatter>"
+    )
+    # The 4x4-sheet analytic part is O(N^2) and takes ~17 min under the
+    # ASan+UBSan trees (build-full/build-min), so allow headroom over the
+    # usual 900 s.
+    set_tests_properties(ScuffNEQImpedance PROPERTIES TIMEOUT 2400)
+
     # Regression test for scuff-scatter PFT methods with multiple summed
     # incident fields: EMTPFT/MomentPFT extinction must sum over the whole
     # IncField chain (upstream issue #232).

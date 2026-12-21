@@ -232,33 +232,6 @@ int main(int argc, char *argv[])
                             FileBase.c_str(), DoBZIntegration);
   RWGGeometry *G=SNEQD->G.get();
 
-  /*--------------------------------------------------------------*/
-  /* impedance-sheet support (upstream issue #117): thermal        */
-  /* emission from SURFACE_IMPEDANCE sheets is implemented for the */
-  /* EMT method only. The trace-formula adaptations used by the    */
-  /* overlap and DSI/SRFlux calculations for one-region surfaces   */
-  /* are not yet validated for sheet thermal sources, so those     */
-  /* methods are rejected rather than silently returning wrong     */
-  /* numbers. Sheets may be present as destinations/scatterers in  */
-  /* any geometry; --EMTPFT handles them as sources too.           */
-  /*--------------------------------------------------------------*/
-  bool HaveSheet=false;
-  for(int ns=0; ns<G->NumSurfaces; ns++)
-   if (G->Surfaces[ns]->IsPEC && G->Surfaces[ns]->SurfaceZeta!=nullptr)
-    HaveSheet=true;
-  if (HaveSheet)
-   { for(const auto &PFTEntry : PFTMethods)
-      if (PFTEntry.Method != SCUFF_PFT_EMT)
-       ErrExit("the %s PFT method is not yet supported for geometries "
-               "containing SURFACE_IMPEDANCE surfaces; use --EMTPFT "
-               "(thermal emission from impedance sheets is currently "
-               "implemented for the EMT method only)",
-               PFTEntry.Method==SCUFF_PFT_OVERLAP ? "OPFT" : "DSI");
-     if (SNEQD->SRXMatrix)
-      ErrExit("--SRFlux (spatially-resolved fluxes) is not yet supported "
-              "for geometries containing SURFACE_IMPEDANCE surfaces");
-   };
-
   SNEQD->PlotFlux                = PlotFlux;
   SNEQD->OmitSelfTerms           = OmitSelfTerms;
   SNEQD->DSIMesh                 = DSIMesh;

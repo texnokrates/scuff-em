@@ -209,6 +209,21 @@ class RWGSurface
    double GetOverlap(int neAlpha, int neBeta, double *pOTimes = nullptr);
    void GetOverlaps(int neAlpha, int neBeta, double *Overlaps);
 
+   /** dimensionless relative surface impedance Zeta = Z_s/Z_0 of a
+       SURFACE_IMPEDANCE surface, evaluated at frequency Omega and
+       spatial point X. Returns 0 for surfaces without a
+       SURFACE_IMPEDANCE specification.
+    */
+   cdouble GetZeta(cdouble Omega, const double X[3]) const;
+
+   /** representative point of the edge pair (neAlpha,neBeta): the
+       centroid of the panel shared by both edges, or of the edge
+       itself otherwise. Used together with GetZeta() to evaluate
+       position-dependent surface impedances at the location where
+       the pair's BEM or flux contributions are localized.
+    */
+   const double *GetEdgePairPoint(int neAlpha, int neBeta) const;
+
    /** apply a general transformation (rotation+displacement) to the surface
     */
    void Transform(const GTransformation *GT);

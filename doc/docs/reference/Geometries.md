@@ -339,6 +339,41 @@ may also include ``DISPLACED`` and/or ``ROTATED``
 statements to apply geometrical transforms to your surface,
 as is possible in ``OBJECT...ENDOBJECT`` clauses.
 
+Finally, a perfectly-conducting surface (one specified by
+``REGIONS Exterior``, or an ``OBJECT`` with ``MATERIAL PEC``)
+may carry the optional keyword ``SURFACE_IMPEDANCE`` to model an
+imperfectly conducting body or a thin conductive film such as
+graphene:
+
+````
+SURFACE GrapheneLayer
+	MESHFILE GrapheneSheet.msh
+	REGIONS Exterior
+	SURFACE_IMPEDANCE 1.0 + 0.5i*w/1e14
+ENDSURFACE
+````
+
+The argument is an expression for the *dimensionless relative surface
+impedance* $\zeta = Z_s/Z_0$, where $Z_s$ is the sheet impedance in
+ohms and $Z_0\approx 377\,\Omega$ is the impedance of vacuum. The
+expression is parsed by the same material-expression evaluator used
+for ``eps`` and ``mu`` and may depend on the frequency variable `w`
+(in the same units as material-property expressions) and on the
+spatial coordinates `x`, `y`, `z`. The surface then satisfies the
+impedance boundary condition
+$\mathbf{E}\parallel = \zeta Z_0\,\hat{\mathbf{n}}\times\mathbf{H}$
+and contributes the corresponding term to the BEM matrix; see the
+technical memo `SurfaceImpedance.tex` for the formulation. In
+[[scuff-scatter]] and [[scuff-rf]] such a surface scatters and absorbs
+like a lossy conductor, and in [[scuff-neq]] it also acts as a thermal
+source, emitting fluctuation fields proportional to its dissipative
+surface resistance $\mathrm{Re}(\zeta)$ (a purely reactive sheet
+emits nothing; upstream issue #117). Note that
+``SURFACE_IMPEDANCE`` on a *non*-perfectly-conducting surface
+(two specified regions, or a dielectric ``MATERIAL``) is currently
+ignored by the matrix assembly, and periodic ``LATTICE`` geometries
+with surface impedances are rejected by [[scuff-neq]].
+
 Note that any geometry that may be represented in the simpler
 form discussed above (as a sequence of ``OBJECT...ENDOBJECT``
 clauses) may also be represented in the regions-and-surfaces 

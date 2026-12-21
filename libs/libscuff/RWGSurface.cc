@@ -584,6 +584,47 @@ RWGSurface::~RWGSurface()
 
 
 /***************************************************************/
+/* Evaluate this surface's SURFACE_IMPEDANCE expression at      */
+/* frequency Omega and spatial point X. Returns 0 for surfaces  */
+/* without a SURFACE_IMPEDANCE specification. The w,x,y,z       */
+/* variable order matches the cevaluator_set_var_index calls    */
+/* performed in the OBJECT/SURFACE section parser.              */
+/***************************************************************/
+cdouble RWGSurface::GetZeta(cdouble Omega, const double X[3]) const
+{
+  if (SurfaceZeta==nullptr) return 0.0;
+  char *ParmNames[4]={ const_cast<char *>("w"),
+                       const_cast<char *>("x"),
+                       const_cast<char *>("y"),
+                       const_cast<char *>("z") };
+  cdouble ParmValues[4]={ Omega*MatProp::FreqUnit, X[0], X[1], X[2] };
+  return cevaluator_evaluate(SurfaceZeta, 4, ParmNames, ParmValues);
+}
+
+/***************************************************************/
+/* Representative point of the edge pair (neAlpha,neBeta): the  */
+/* centroid of the panel shared by both edges (or of the edge   */
+/* itself if the edges coincide or share no panel). This mirrors*/
+/* the location at which AddSurfaceZetaContributionToBEMMatrix  */
+/* evaluates position-dependent surface impedances.             */
+/***************************************************************/
+const double *RWGSurface::GetEdgePairPoint(int neAlpha, int neBeta) const
+{
+  RWGEdge *EAlpha = Edges[neAlpha];
+  RWGEdge *EBeta  = Edges[neBeta];
+  if (neAlpha==neBeta)
+   return EAlpha->Centroid;
+  if (   EAlpha->iPPanel==EBeta->iPPanel
+      || EAlpha->iPPanel==EBeta->iMPanel )
+   return Panels[EAlpha->iPPanel]->Centroid;
+  if ( (EAlpha->iMPanel!=-1) &&
+       (   (EAlpha->iMPanel==EBeta->iPPanel)
+        || (EAlpha->iMPanel==EBeta->iMPanel) ) )
+   return Panels[EAlpha->iMPanel]->Centroid;
+  return EAlpha->Centroid;
+}
+
+/***************************************************************/
 /***************************************************************/
 /***************************************************************/
 void RWGSurface::UpdateBoundingBox()

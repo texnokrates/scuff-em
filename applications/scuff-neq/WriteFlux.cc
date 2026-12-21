@@ -47,53 +47,64 @@ UniqueFile OpenAppendOrExit(const std::string &Path)
 } // namespace
 
 /***************************************************************/
-/* The BEM-matrix blocks produced by AssembleBEMMatrixBlock()  */
-/* carry the SCUFF normalization: (K,K) entries are divided by */
-/* ZVAC, (K,N) entries are negated, and (N,N) entries are      */
-/* multiplied by -ZVAC ((N,K) entries need no rescaling). This */
-/* routine restores physical units. Electric-current (K) and   */
-/* magnetic-current (N) rows or columns alternate for ordinary */
-/* surfaces, while PEC and impedance-sheet surfaces carry K    */
-/* coefficients only, at stride 1.                             */
+/* Undo the SCUFF-internal normalization of the BEM matrix by   */
+/* applying, entrywise, the Hadamard pattern                     */
+/*   H = [ (K,K)->ZVAC , (K,N)->-1 ]                            */
+/*       [ (N,K)->+1   , (N,N)->-1/ZVAC ]                       */
+/* which maps SCUFF's internal basis normalization onto the     */
+/* (volts, amperes) reaction convention used by the flux and    */
+/* Rytov formulas. Slot types are read from the geometry: PEC   */
+/* and SURFACE_IMPEDANCE sheets carry a single electric (K)     */
+/* slot per edge, dielectric surfaces a (K,N) pair per edge.    */
+/* The former fixed-stride implementation assumed every surface */
+/* was dielectric and mis-scaled matrices containing PEC blocks.*/
+/* For all-dielectric geometries the two forms agree exactly.   */
 /***************************************************************/
-void UndoSCUFFMatrixTransformation(RWGGeometry *G, HMatrix *M)
+void UndoSCUFFMatrixTransformation(const RWGGeometry *G, HMatrix *M)
 {
-  int NumSurfaces = G->NumSurfaces;
-  for(int nsr=0; nsr<NumSurfaces; nsr++)
-   {
-     RWGSurface *SR = G->Surfaces[nsr];
-     int RowOffset  = G->BFIndexOffset[nsr];
-     int RowStride  = SR->IsPEC ? 1 : 2;
-
-     for(int nr=0; nr<SR->NumBFs; nr+=RowStride)
-      for(int nsc=0; nsc<NumSurfaces; nsc++)
-       {
-         RWGSurface *SC = G->Surfaces[nsc];
-         int ColOffset  = G->BFIndexOffset[nsc];
-         int ColStride  = SC->IsPEC ? 1 : 2;
-
-         for(int nc=0; nc<SC->NumBFs; nc+=ColStride)
-          {
-            int Row = RowOffset + nr;
-            int Col = ColOffset + nc;
-
-            M->SetEntry(Row, Col, ZVAC*M->GetEntry(Row, Col));
-            if ( !(SC->IsPEC) )
-             M->SetEntry(Row, Col+1, -1.0*M->GetEntry(Row, Col+1));
-            if ( !(SR->IsPEC) && !(SC->IsPEC) )
-             M->SetEntry(Row+1, Col+1, -1.0*M->GetEntry(Row+1, Col+1)/ZVAC);
-          };
-       };
+  const int NBF = G->TotalBFs;
+  std::vector<char> SlotType(NBF, 0); // 0=K, 1=N
+  for(int ns=0; ns<G->NumSurfaces; ns++)
+   { const RWGSurface *S=G->Surfaces[ns];
+     const int Offset=G->BFIndexOffset[ns];
+     if ( !(S->IsPEC) )
+      for(int ne=0; ne<S->NumEdges; ne++)
+       SlotType[Offset + 2*ne + 1] = 1;
    };
+
+  for(int nr=0; nr<NBF; nr++)
+   for(int nc=0; nc<NBF; nc++)
+    {
+      cdouble Val=M->GetEntry(nr,nc);
+      if (SlotType[nr]==0)
+       { if (SlotType[nc]==0) Val = ZVAC*Val;       // (K,K)
+         else                 Val = -1.0*Val;       // (K,N)
+       }
+      else
+       { if (SlotType[nc]==1) Val = -1.0*Val/ZVAC;  // (N,N)
+         else                 continue;             // (N,K): unchanged
+       };
+      M->SetEntry(nr,nc,Val);
+    };
 }
 
 /***************************************************************/
 /* Compute the dressed Rytov matrix for sources contained in   */
 /* SourceSurface. The matrix is stored in the DRMatrix         */
 /* field of the SNEQD structure.                               */
+/*                                                             */
+/* The "bare" Rytov source block is the symmetrized portion of */
+/* the BEM matrix belonging to the fluctuating material alone: */
+/*  - dielectric bodies: the interior T-matrix block TInt      */
+/*  - SURFACE_IMPEDANCE sheets: the sheet block                */
+/*    Z_ab = -Zeta(X_ab) <b_a|b_b>, whose Hermitian            */
+/*    symmetrization reduces to the dissipative Re(Zeta) part  */
+/*    as the fluctuation-dissipation theorem requires          */
+/*    (upstream issue #117). Sheets carry electric currents    */
+/*    only, hence the single-slot (PEC) basis indexing below.  */
 /***************************************************************/
 #define RYTOVPF (-4.0/M_PI)
-void ComputeDRMatrix(SNEQData *SNEQD, int SourceSurface, cdouble Omega)
+static void ComputeDRMatrix(SNEQData *SNEQD, int SourceSurface, cdouble Omega)
 {
   Log("...computing DR matrix");
 
@@ -104,83 +115,68 @@ void ComputeDRMatrix(SNEQData *SNEQD, int SourceSurface, cdouble Omega)
   RWGSurface *S   = G->Surfaces[SourceSurface];
   int NBFS        = S->NumBFs;
   int OffsetS     = G->BFIndexOffset[SourceSurface];
+  HMatrix *TInt   = SNEQD->TInt[SourceSurface];
 
   DR->Zero();
 
-  if (S->SurfaceZeta)
+  /***************************************************************/
+  /* SURFACE_IMPEDANCE sheet: stamp Sym(Z_corr) into the         */
+  /* sheet's NumEdges-wide diagonal block of DRMatrix.           */
+  /***************************************************************/
+  if (S->IsPEC)
    {
-     /***************************************************************/
-     /* Impedance-sheet source surface (one-region surface with a   */
-     /* SURFACE_IMPEDANCE). The sheet's dissipative self-interaction*/
-     /* is the Zeta*Overlap term of its BEM block, the counterpart  */
-     /* of the interior-medium contribution Sym(TInt) used for      */
-     /* volume bodies: the Rytov matrix is the symmetrized portion  */
-     /* of the source body's self-block that retains only the       */
-     /* contributions of the medium in which its currents flow      */
-     /* (Rodriguez, Reid & Johnson, PRB 88, 054305 (2013), Eq. 8).  */
-     /* The correlation entries are  -RYTOVPF * ZVAC * Re(Zeta) *   */
-     /* Overlap >= 0, i.e. they vanish for perfectly conducting     */
-     /* (Zeta->0) and lossless (Re(Zeta)=0) sheets. Sheet surfaces  */
-     /* carry electric-current coefficients only, so the entries    */
-     /* live at stride 1 and the (K,K) transformation factor (ZVAC) */
-     /* is the only one that applies.                               */
-     /***************************************************************/
-     for(int na=0; na<NBFS; na++)
-      for(int nb=0; nb<=na; nb++)
+     if (S->SurfaceZeta==nullptr)
+      ErrExit("internal error: ComputeDRMatrix called for plain PEC surface");
+     HMatrix Zcorr(NBFS, NBFS, LHM_COMPLEX);
+     GetSurfaceZetaBEMBlock(S, Omega, &Zcorr);
+     for(int a=0; a<NBFS; a++)
+      for(int b=a; b<NBFS; b++)
        {
-         double Overlap = S->GetOverlap(na, nb);
-         if (Overlap==0.0) continue;
-
-         // the raw (K,K) impedance entry, exactly as it is stamped
-         // into the BEM matrix by AddSurfaceZetaContributionToBEMMatrix
-         cdouble ZRawAB = -1.0*GetSurfaceZetaAtEdgePair(S, na, nb, Omega)*Overlap;
-
-         cdouble SymZ   = 0.5*RYTOVPF*ZVAC*( ZRawAB + conj(ZRawAB) );
-
-         DR->SetEntry(OffsetS + na, OffsetS + nb, SymZ);
-         DR->SetEntry(OffsetS + nb, OffsetS + na, conj(SymZ));
+         // the sheet block enters in the same SCUFF-internal
+         // normalization as the BEM matrix itself, hence the same
+         // (K,K)->ZVAC Hadamard factor used by the matrix rescaling
+         cdouble SymZ = 0.5*RYTOVPF*( ZVAC*Zcorr.GetEntry(a,b)
+                                    + conj(ZVAC*Zcorr.GetEntry(b,a)) );
+         DR->SetEntry(OffsetS+a, OffsetS+b, SymZ);
+         DR->SetEntry(OffsetS+b, OffsetS+a, conj(SymZ));
        };
    }
   else
-   {
-     HMatrix *TInt   = SNEQD->TInt[SourceSurface];
+   /***************************************************************/
+   /* dielectric body: stamp Sym(T_s) = (T_s + T_s^\dagger) / 2    */
+   /* into the sth diagonal block of DRMatrix,                     */
+   /* undoing the SCUFF matrix transformation along the way.      */
+   /***************************************************************/
+   for(int a=0; a<(NBFS/2); a++)
+    for(int b=a; b<(NBFS/2); b++)
+     {
+       cdouble TEEab = ZVAC * TInt->GetEntry(2*a+0, 2*b+0);
+       cdouble TEMab = -1.0 * TInt->GetEntry(2*a+0, 2*b+1);
+       cdouble TMEab =        TInt->GetEntry(2*a+1, 2*b+0);
+       cdouble TMMab = -1.0 * TInt->GetEntry(2*a+1, 2*b+1) / ZVAC;
 
-     /***************************************************************/
-     /* stamp Sym(T_s) = (T_s + T_s^\dagger) / 2                    */
-     /* into the sth diagonal block of DRMatrix,                    */
-     /* undoing the SCUFF matrix transformation along the way.      */
-     /***************************************************************/
-     for(int a=0; a<(NBFS/2); a++)
-      for(int b=a; b<(NBFS/2); b++)
-       {
-         cdouble TEEab = ZVAC * TInt->GetEntry(2*a+0, 2*b+0);
-         cdouble TEMab = -1.0 * TInt->GetEntry(2*a+0, 2*b+1);
-         cdouble TMEab =        TInt->GetEntry(2*a+1, 2*b+0);
-         cdouble TMMab = -1.0 * TInt->GetEntry(2*a+1, 2*b+1) / ZVAC;
+       cdouble TEEba = ZVAC * TInt->GetEntry(2*b+0, 2*a+0);
+       cdouble TEMba = -1.0 * TInt->GetEntry(2*b+0, 2*a+1);
+       cdouble TMEba =        TInt->GetEntry(2*b+1, 2*a+0);
+       cdouble TMMba = -1.0 * TInt->GetEntry(2*b+1, 2*a+1) / ZVAC;
 
-         cdouble TEEba = ZVAC * TInt->GetEntry(2*b+0, 2*a+0);
-         cdouble TEMba = -1.0 * TInt->GetEntry(2*b+0, 2*a+1);
-         cdouble TMEba =        TInt->GetEntry(2*b+1, 2*a+0);
-         cdouble TMMba = -1.0 * TInt->GetEntry(2*b+1, 2*a+1) / ZVAC;
+       cdouble SymTEE = 0.5*RYTOVPF*( TEEab + conj(TEEba) );
+       cdouble SymTEM = 0.5*RYTOVPF*( TEMab + conj(TMEba) );
+       cdouble SymTME = 0.5*RYTOVPF*( TMEab + conj(TEMba) );
+       cdouble SymTMM = 0.5*RYTOVPF*( TMMab + conj(TMMba) );
 
-         cdouble SymTEE = 0.5*RYTOVPF*( TEEab + conj(TEEba) );
-         cdouble SymTEM = 0.5*RYTOVPF*( TEMab + conj(TMEba) );
-         cdouble SymTME = 0.5*RYTOVPF*( TMEab + conj(TEMba) );
-         cdouble SymTMM = 0.5*RYTOVPF*( TMMab + conj(TMMba) );
+       DR->SetEntry(OffsetS + 2*a+0, OffsetS + 2*b+0, SymTEE );
+       DR->SetEntry(OffsetS + 2*b+0, OffsetS + 2*a+0, conj(SymTEE) );
 
-         DR->SetEntry(OffsetS + 2*a+0, OffsetS + 2*b+0, SymTEE );
-         DR->SetEntry(OffsetS + 2*b+0, OffsetS + 2*a+0, conj(SymTEE) );
+       DR->SetEntry(OffsetS + 2*a+0, OffsetS + 2*b+1, SymTEM );
+       DR->SetEntry(OffsetS + 2*b+1, OffsetS + 2*a+0, conj(SymTEM) );
 
-         DR->SetEntry(OffsetS + 2*a+0, OffsetS + 2*b+1, SymTEM );
-         DR->SetEntry(OffsetS + 2*b+1, OffsetS + 2*a+0, conj(SymTEM) );
+       DR->SetEntry(OffsetS + 2*a+1, OffsetS + 2*b+0, SymTME );
+       DR->SetEntry(OffsetS + 2*b+0, OffsetS + 2*a+1, conj(SymTME) );
 
-         DR->SetEntry(OffsetS + 2*a+1, OffsetS + 2*b+0, SymTME );
-         DR->SetEntry(OffsetS + 2*b+0, OffsetS + 2*a+1, conj(SymTME) );
-
-         DR->SetEntry(OffsetS + 2*a+1, OffsetS + 2*b+1, SymTMM );
-         DR->SetEntry(OffsetS + 2*b+1, OffsetS + 2*a+1, conj(SymTMM) );
-       };
-   };
+       DR->SetEntry(OffsetS + 2*a+1, OffsetS + 2*b+1, SymTMM );
+       DR->SetEntry(OffsetS + 2*b+1, OffsetS + 2*a+1, conj(SymTMM) );
+    };
 
   /***************************************************************/
   /* set DR = W * DR * W' ****************************************/
@@ -313,11 +309,12 @@ static bool IsActiveSource(const SNEQData *SNEQD, int nss)
 {
   if (SNEQD->SourceOnly != -1 && nss != SNEQD->SourceOnly)
    return false;
+  // plain PEC surfaces fluctuate not at all and are skipped;
+  // SURFACE_IMPEDANCE sheets (modeled as PEC surfaces with a finite
+  // sheet impedance) are lossy and do act as thermal sources
+  // (upstream issue #117)
   const RWGSurface *S = SNEQD->G->Surfaces[nss];
-  /* PEC surfaces support no fluctuating currents; impedance sheets
-     (IsPEC surfaces with a finite SURFACE_IMPEDANCE) do and are
-     active thermal sources */
-  if (S->IsPEC && S->SurfaceZeta==nullptr)
+  if (S->IsPEC && (S->SurfaceZeta == nullptr))
    return false;
   return true;
 }
