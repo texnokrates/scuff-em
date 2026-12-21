@@ -121,10 +121,15 @@ void GetKNBilinears(HVector *KNVector, HMatrix *DRMatrix,
    }
   else
    {
+     /* the DR matrix follows the BEM-matrix KN layout, in which PEC
+        and impedance-sheet surfaces carry electric-current
+        coefficients only (stored at stride 1, with no
+        magnetic-current entries) */
      KK = DRMatrix->GetEntry(KNIndexB+0, KNIndexA+0);
-     KN = DRMatrix->GetEntry(KNIndexB+1, KNIndexA+0);
-     NK = DRMatrix->GetEntry(KNIndexB+0, KNIndexA+1);
-     NN = DRMatrix->GetEntry(KNIndexB+1, KNIndexA+1);
+     KN = IsPECB ? cdouble(0.0,0.0) : DRMatrix->GetEntry(KNIndexB+1, KNIndexA+0);
+     NK = IsPECA ? cdouble(0.0,0.0) : DRMatrix->GetEntry(KNIndexB+0, KNIndexA+1);
+     NN = (IsPECA || IsPECB) ? cdouble(0.0,0.0)
+                             : DRMatrix->GetEntry(KNIndexB+1, KNIndexA+1);
    }
 
   Bilinears[0]=KK;

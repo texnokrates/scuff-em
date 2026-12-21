@@ -334,6 +334,46 @@ void *GSSIThread(void *data)
 }
 
 /***************************************************************/
+/* Evaluate the surface-impedance function of surface S at the */
+/* point associated with the (neAlpha, neBeta) entry of its    */
+/* impedance contribution to the BEM matrix: the centroid of   */
+/* the panel shared by the two edges (falling back to the      */
+/* centroid of edge neAlpha when they share no panel).         */
+/***************************************************************/
+cdouble GetSurfaceZetaAtEdgePair(RWGSurface *S, int neAlpha, int neBeta,
+                                 cdouble Omega)
+{
+  RWGEdge *EAlpha = S->Edges[neAlpha];
+  RWGEdge *EBeta  = S->Edges[neBeta];
+  double *X = EAlpha->Centroid;
+  if (neAlpha!=neBeta)
+   {
+     if (    EAlpha->iPPanel==EBeta->iPPanel
+          || EAlpha->iPPanel==EBeta->iMPanel
+        )
+      X = S->Panels[EAlpha->iPPanel]->Centroid;
+     else if ( (EAlpha->iMPanel!=-1)
+               && (    (EAlpha->iMPanel==EBeta->iPPanel)
+                    || (EAlpha->iMPanel==EBeta->iMPanel)
+                  )
+             )
+      X = S->Panels[EAlpha->iMPanel]->Centroid;
+   }
+
+  char *ParmNames[4]={ const_cast<char *>("w"),
+                       const_cast<char *>("x"),
+                       const_cast<char *>("y"),
+                       const_cast<char *>("z")
+                     };
+  cdouble ParmValues[4];
+  ParmValues[0] = Omega*MatProp::FreqUnit;
+  ParmValues[1] = X[0];
+  ParmValues[2] = X[1];
+  ParmValues[3] = X[2];
+  return cevaluator_evaluate(S->SurfaceZeta, 4, ParmNames, ParmValues);
+}
+
+/***************************************************************/
 /***************************************************************/
 /***************************************************************/
 void AddSurfaceZetaContributionToBEMMatrix(GetSSIArgStruct *Args)
@@ -343,11 +383,19 @@ void AddSurfaceZetaContributionToBEMMatrix(GetSSIArgStruct *Args)
   /*--------------------------------------------------------------*/
   if ( (Args->Sa != Args->Sb)    ) return;
   if ( !(Args->Sa->SurfaceZeta)  ) return;
-  if ( Args->Displacement        ) return;
+  /* the impedance term is a purely local (overlap-based) self
+     contribution, so it applies only to undisplaced self-blocks;
+     the periodic-geometry path passes a zero displacement for the
+     innermost unit cell, whose contribution must include it */
+  if (    Args->Displacement
+       && (   Args->Displacement[0]!=0.0
+           || Args->Displacement[1]!=0.0
+           || Args->Displacement[2]!=0.0 )
+     ) return;
   if ( Args->GBA1 || Args->GBA2  ) return;
 
   RWGSurface *S=Args->Sa;
- 
+
   /*--------------------------------------------------------------*/
   /*--------------------------------------------------------------*/
   /*--------------------------------------------------------------*/
@@ -364,7 +412,7 @@ void AddSurfaceZetaContributionToBEMMatrix(GetSSIArgStruct *Args)
   double Overlap;
   for(neAlpha=0; neAlpha<S->NumEdges; neAlpha++)
    for(neBeta=neAlpha; neBeta<S->NumEdges; neBeta++)
-    { 
+    {
       Overlap=S->GetOverlap(neAlpha, neBeta);
       if (Overlap==0.0) continue;
 
@@ -372,40 +420,7 @@ void AddSurfaceZetaContributionToBEMMatrix(GetSSIArgStruct *Args)
       // of the dimensionless surface impedance at the centroid
       // of the common panel (if there was only one common panel)
       // or of the common edge if there were two common panels.
-      RWGEdge *EAlpha = S->Edges[neAlpha];
-      RWGEdge *EBeta  = S->Edges[neBeta];
-      double *X = EAlpha->Centroid;
-      if (neAlpha==neBeta)
-       {
-         X = EAlpha->Centroid;
-       }
-      else if (    EAlpha->iPPanel==EBeta->iPPanel 
-                || EAlpha->iPPanel==EBeta->iMPanel 
-              )
-       {
-        X = S->Panels[EAlpha->iPPanel]->Centroid;
-       }
-      else if ( (EAlpha->iMPanel!=-1) && 
-                (    (EAlpha->iMPanel==EBeta->iPPanel) 
-                  || (EAlpha->iMPanel==EBeta->iMPanel) 
-                ) 
-              ) 
-       {
-         X = S->Panels[EAlpha->iMPanel]->Centroid;
-       };
-
-
-      char *ParmNames[4]={ const_cast<char *>("w"), 
-                           const_cast<char *>("x"), 
-                           const_cast<char *>("y"), 
-                           const_cast<char *>("z") 
-                         };
-      cdouble ParmValues[4];
-      ParmValues[0] = Args->Omega*MatProp::FreqUnit;
-      ParmValues[1] = X[0];
-      ParmValues[2] = X[1];
-      ParmValues[3] = X[2];
-      cdouble Zeta=cevaluator_evaluate(S->SurfaceZeta, 4, ParmNames, ParmValues);
+      cdouble Zeta=GetSurfaceZetaAtEdgePair(S, neAlpha, neBeta, Args->Omega);
 
       if (neAlpha==0 && neBeta==neAlpha)
        Log("Zeta = %s ",CD2S(Zeta));
@@ -415,7 +430,7 @@ void AddSurfaceZetaContributionToBEMMatrix(GetSSIArgStruct *Args)
          if (neAlpha!=neBeta)
           B->AddEntry(Offset+neBeta, Offset+neAlpha, -1.0*Zeta*Overlap);
        };
-      
+
     };
 
 }

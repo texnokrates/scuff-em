@@ -270,6 +270,11 @@ using GetSSIArgStruct = struct GetSSIArgStruct
 void InitGetSSIArgs(GetSSIArgStruct *Args);
 void GetSurfaceSurfaceInteractions(GetSSIArgStruct *Args);
 void AddSurfaceZetaContributionToBEMMatrix(GetSSIArgStruct *Args);
+// evaluate the surface-impedance function of S at the point associated
+// with the (neAlpha, neBeta) entry of its impedance contribution to the
+// BEM matrix (requires S->SurfaceZeta to be non-null)
+cdouble GetSurfaceZetaAtEdgePair(RWGSurface *S, int neAlpha, int neBeta,
+                                 cdouble Omega);
 
 /***************************************************************/
 /* 2. definition of data structures and methods for working    */
