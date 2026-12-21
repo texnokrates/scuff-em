@@ -19,6 +19,8 @@
 
 #include "BZIntegration.h"
 #include "libscuff.h"
+#include "libscuffInternals.h"
+#include "PFTOptions.h"
 #include "GBarAccelerator.h"
 
 using namespace scuff;
@@ -349,6 +351,90 @@ void TestEMTPFTByEdge()
       }
 }
 
+/* Unit test for the SURFACE_IMPEDANCE fluctuation machinery added for
+ * upstream issue #117:
+ *  - GetSurfaceZetaBEMBlock must reproduce the sheet's BEM diagonal
+ *    contribution -Zeta*<b_a|b_b> exactly (symmetric, since Zeta is
+ *    evaluated at the shared-panel centroid of each edge pair),
+ *  - its Hermitian symmetrization must reduce to the dissipative
+ *    -Re(Zeta)*O kernel (the fluctuation-dissipation theorem bare
+ *    Rytov source for a sheet),
+ *  - plain PEC surfaces contribute no sheet block,
+ *  - GetKNBilinears in dressed-Rytov mode must not read the (nonexistent)
+ *    magnetic-current slots of PEC-family surfaces.
+ */
+void TestImpedanceSheetRytov()
+{
+  std::unique_ptr<RWGGeometry> G(new RWGGeometry("ImpedanceSheets.scuffgeo"));
+  CHECK(G->NumSurfaces == 2);
+  RWGSurface *S0 = G->Surfaces[0];
+  RWGSurface *S1 = G->Surfaces[1];
+  CHECK(S0->IsPEC);
+  CHECK(S0->SurfaceZeta != nullptr);
+  CHECK(S1->SurfaceZeta == nullptr);
+
+  const cdouble Omega(0.3, 0.0);
+  const int NE = S0->NumEdges;
+
+  // constant surface impedance expression: GetZeta must match at any point
+  const double X[3] = { 0.125, 0.375, 0.0 };
+  cdouble Zs = S0->GetZeta(Omega, X);
+  CHECK(std::abs(Zs - cdouble(0.5, 0.1)) < 1e-13);
+  // plain PEC surface: no impedance evaluator, GetZeta returns zero
+  CHECK(S1->GetZeta(Omega, X) == 0.0);
+
+  HMatrix B(NE, NE, LHM_COMPLEX);
+  GetSurfaceZetaBEMBlock(S0, Omega, &B);
+  bool block_ok = true, sym_ok = true, herm_ok = true;
+  for (int a = 0; a < NE; a++)
+    for (int b = 0; b < NE; b++)
+      {
+        cdouble Oa = S0->GetOverlap(a, b);
+        cdouble want = -Zs * Oa;
+        if (std::abs(B.GetEntry(a, b) - want) > 1e-12 * (1.0 + std::abs(want)))
+         block_ok = false;
+        if (B.GetEntry(a, b) != B.GetEntry(b, a))
+         sym_ok = false;
+        // Hermitian symmetrization (as stamped into the dressed Rytov
+        // matrix) must pick out exactly -Re(Zeta) times the overlap matrix
+        cdouble sym = 0.5 * (B.GetEntry(a, b) + conj(B.GetEntry(b, a)));
+        if (std::abs(sym - (-0.5 * Oa)) > 1e-12 * (1.0 + std::abs(Oa)))
+         herm_ok = false;
+      }
+  CHECK(block_ok);
+  CHECK(sym_ok);
+  CHECK(herm_ok);
+
+  // plain PEC surfaces must yield an identically vanishing sheet block
+  HMatrix Bz(S1->NumEdges, S1->NumEdges, LHM_COMPLEX);
+  GetSurfaceZetaBEMBlock(S1, Omega, &Bz);
+  bool zero_ok = true;
+  for (int a = 0; a < S1->NumEdges; a++)
+    for (int b = 0; b < S1->NumEdges; b++)
+      if (Bz.GetEntry(a, b) != 0.0)
+       zero_ok = false;
+  CHECK(zero_ok);
+
+  // dressed-Rytov bilinears: with IsPEC flags set, only the electric-slot
+  // (KNIndex+0) correlation may be read; the +1 (magnetic) entries of a
+  // single-slot (PEC-family) block must not appear in KK/KN/NK/NN
+  const int NBF = G->TotalBFs;
+  HMatrix DR(NBF, NBF, LHM_COMPLEX);
+  for (int i = 0; i < NBF; i++)
+    for (int j = 0; j < NBF; j++)
+      DR.SetEntry(i, j, cdouble(1.0e4 * i + j, 0.0));
+  int nsa = 0, nea = 0, KNIndexA = 0, nsb = 0, neb = 0, KNIndexB = 0;
+  RWGSurface *SA = G->ResolveEdge(3, &nsa, &nea, &KNIndexA);
+  RWGSurface *SB = G->ResolveEdge(7, &nsb, &neb, &KNIndexB);
+  CHECK(SA->IsPEC && SB->IsPEC);
+  cdouble Bilinears[4];
+  GetKNBilinears(nullptr, &DR, SA->IsPEC, KNIndexA, SB->IsPEC, KNIndexB,
+                 Bilinears);
+  CHECK(Bilinears[0] == DR.GetEntry(KNIndexB, KNIndexA));
+  CHECK(Bilinears[0] != DR.GetEntry(KNIndexB + 1, KNIndexA));
+  CHECK(Bilinears[1] == 0.0 && Bilinears[2] == 0.0 && Bilinears[3] == 0.0);
+}
+
 int main()
 {
   TestSingleSurfaceDestructor();
@@ -357,6 +443,7 @@ int main()
   TestBZIntegration();
   Test1DEwaldHighFreq();
   TestEMTPFTByEdge();
+  TestImpedanceSheetRytov();
 
   std::printf("%s: %i checks, %i failures\n",
               NumFailures ? "FAILED" : "PASSED", NumChecks, NumFailures);
