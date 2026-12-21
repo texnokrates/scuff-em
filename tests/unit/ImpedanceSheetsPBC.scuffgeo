@@ -1,0 +1,16 @@
+# 1D-periodic chain of impedance sheets for the periodic home-cell
+# regression test (upstream issue #117 merge): the cell-local
+# SURFACE_IMPEDANCE term must be stamped exactly once into the
+# unit-cell self-block assembled through the periodic (zero-displacement
+# inner-grid) path. ImpedanceSheetsPBCref.scuffgeo is the identical
+# geometry without the impedance term; the difference of the two
+# assembled blocks must equal GetSurfaceZetaBEMBlock.
+LATTICE
+ VECTOR 2.0 0 0
+ENDLATTICE
+
+SURFACE PBCSheet
+	MESHFILE Square_40.msh
+	REGIONS EXTERIOR
+	SURFACE_IMPEDANCE 0.5+0.1i
+ENDSURFACE

@@ -1,0 +1,12 @@
+# Plain-PEC reference for ImpedanceSheetsPBC.scuffgeo (same lattice,
+# mesh and surface, no SURFACE_IMPEDANCE): the periodic BEM assembly
+# of this geometry differs from the impedance-sheet one by exactly the
+# cell-local sheet block.
+LATTICE
+ VECTOR 2.0 0 0
+ENDLATTICE
+
+SURFACE PBCSheet
+	MESHFILE Square_40.msh
+	REGIONS EXTERIOR
+ENDSURFACE

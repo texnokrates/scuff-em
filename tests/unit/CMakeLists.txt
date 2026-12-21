@@ -50,6 +50,8 @@ foreach(_file "${PROJECT_SOURCE_DIR}/tests/Mie/LossySphere_327.scuffgeo"
               "${CMAKE_CURRENT_SOURCE_DIR}/TwoSpheres.scuffgeo"
               "${CMAKE_CURRENT_SOURCE_DIR}/TwoOctahedra.scuffgeo"
               "${CMAKE_CURRENT_SOURCE_DIR}/ImpedanceSheets.scuffgeo"
+              "${CMAKE_CURRENT_SOURCE_DIR}/ImpedanceSheetsPBC.scuffgeo"
+              "${CMAKE_CURRENT_SOURCE_DIR}/ImpedanceSheetsPBCref.scuffgeo"
               "${CMAKE_CURRENT_SOURCE_DIR}/Octahedron.msh")
   get_filename_component(_name "${_file}" NAME)
   configure_file("${_file}" "${GEOMETRY_TEST_DIR}/${_name}" COPYONLY)

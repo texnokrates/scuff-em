@@ -435,6 +435,59 @@ void TestImpedanceSheetRytov()
   CHECK(Bilinears[1] == 0.0 && Bilinears[2] == 0.0 && Bilinears[3] == 0.0);
 }
 
+void TestImpedanceSheetPeriodicBlock()
+{
+  /* Regression test for the periodic home-cell impedance stamp merged
+     from the oc side of upstream #117: the SURFACE_IMPEDANCE (overlap)
+     term is cell-local, so the 1D-periodic BEM assembly must include it
+     exactly once in the unit-cell self-block - which reaches the stamp
+     through the all-zero Displacement pointer of the innermost grid
+     path - and must not leak it into displaced image pairs. The old
+     code bailed out on the non-null pointer itself, silently degrading
+     periodic sheets to plain PEC.
+
+        Assemble the self-blocks of two identical periodic geometries
+     differing only by the SURFACE_IMPEDANCE line: the difference must
+     equal the exported sheet block builder GetSurfaceZetaBEMBlock
+     entry-by-entry (one stamp of -Zeta*O, no doubles, no omissions). */
+  std::unique_ptr<RWGGeometry> Gs(new RWGGeometry("ImpedanceSheetsPBC.scuffgeo"));
+  std::unique_ptr<RWGGeometry> Gr(new RWGGeometry("ImpedanceSheetsPBCref.scuffgeo"));
+  CHECK(Gs->LDim == 1 && Gr->LDim == 1);
+  RWGSurface *S = Gs->Surfaces[0];
+  CHECK(S->IsPEC && S->SurfaceZeta != nullptr);
+  CHECK(S->NumEdges == Gr->Surfaces[0]->NumEdges);
+
+  const cdouble Omega(0.3, 0.0);
+  double kBloch[2] = { 0.0, 0.0 };
+
+  auto Ms = Gs->AllocateBEMMatrix();
+  auto Mr = Gr->AllocateBEMMatrix();
+  Gs->AssembleBEMMatrixBlock(0, 0, Omega, kBloch, Ms.get());
+  Gr->AssembleBEMMatrixBlock(0, 0, Omega, kBloch, Mr.get());
+
+  const int NE = S->NumEdges;
+  HMatrix B(NE, NE, LHM_COMPLEX);
+  GetSurfaceZetaBEMBlock(S, Omega, &B);
+  double scale = 0.0, resid = 0.0;
+  for (int a = 0; a < NE; a++)
+   for (int b = 0; b < NE; b++)
+    {
+      cdouble diff = Ms->GetEntry(a, b) - Mr->GetEntry(a, b);
+      double adiff = std::abs(diff);
+      double ares  = std::abs(diff - B.GetEntry(a, b));
+      if (adiff > scale) scale = adiff;
+      if (ares  > resid) resid  = ares;
+    }
+  // Single-threaded assembly reproduces the stamp to ~1e-16 relative;
+  // the OpenMP assembly sums pair contributions in schedule-dependent
+  // order, so the two runs' Green parts differ at ~1e-8. The tolerance
+  // must sit above that noise but far below the structural signatures:
+  // double-stamping (2*B) or GBA leakage inflate resid to O(|B|)~1e-2,
+  // and the old silent-PEC behavior forces scale==0.
+  CHECK(resid <= 1e-6 * (1.0 + scale));
+  CHECK(scale > 0.0);
+}
+
 int main()
 {
   TestSingleSurfaceDestructor();
@@ -444,6 +497,7 @@ int main()
   Test1DEwaldHighFreq();
   TestEMTPFTByEdge();
   TestImpedanceSheetRytov();
+  TestImpedanceSheetPeriodicBlock();
 
   std::printf("%s: %i checks, %i failures\n",
               NumFailures ? "FAILED" : "PASSED", NumChecks, NumFailures);
