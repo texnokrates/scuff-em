@@ -135,19 +135,23 @@ std::unique_ptr<SNEQData> CreateSNEQData(const char *GeoFile, const char *TransF
   bool IncludeKBlochMain = (G->LBasis != nullptr) && !SNEQD->DoBZIntegration;
 
   /*--------------------------------------------------------------*/
-  /*- SURFACE_IMPEDANCE sheets are not supported on periodic      */
-  /*- geometries: the BEM assembly skips AddSurfaceZeta... for    */
-  /*- LDim>0 (home-cell contributions come via the displaced      */
-  /*- inner-grid path, outer cells via the GBar-interpolated      */
-  /*- path; both bail out early), so a sheet would silently act   */
-  /*- as a plain PEC surface. Reject rather than mislead.          */
+  /*- SURFACE_IMPEDANCE sheets are not yet supported by scuff-neq */
+  /*- on periodic geometries: the impedance (overlap) term is a   */
+  /*- cell-local contribution and is stamped into the periodic    */
+  /*- home-cell self-block like any other local term (so          */
+  /*- deterministic periodic sheet scattering works), but the     */
+  /*- dressed-Rytov flux machinery for sheets at LDim>0 is        */
+  /*- unvalidated, and the only sheet-validated method, --EMTPFT, */
+  /*- does not support periodic geometries at all upstream.       */
+  /*- Reject rather than mislead.                                 */
   /*--------------------------------------------------------------*/
   if (G->LDim > 0)
    for (int ns=0; ns<G->NumSurfaces; ns++)
     if (G->Surfaces[ns]->SurfaceZeta != nullptr)
      ErrExit("LATTICE geometries with SURFACE_IMPEDANCE surfaces are "
-             "not supported (periodic BEM assembly drops the sheet "
-             "impedance contribution)");
+             "not supported by scuff-neq (sheet thermal fluxes are "
+             "validated only for non-periodic geometries; the EMTPFT "
+             "method does not support LDim>0)");
 
   if (pFileBase != nullptr)
    SNEQD->FileBase = pFileBase;
