@@ -231,7 +231,6 @@ int main(int argc, char *argv[])
                             EPFile.empty() ? nullptr : EPFile.c_str(),
                             FileBase.c_str(), DoBZIntegration);
   RWGGeometry *G=SNEQD->G.get();
-
   SNEQD->PlotFlux                = PlotFlux;
   SNEQD->OmitSelfTerms           = OmitSelfTerms;
   SNEQD->DSIMesh                 = DSIMesh;

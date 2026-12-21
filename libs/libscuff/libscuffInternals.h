@@ -270,6 +270,7 @@ using GetSSIArgStruct = struct GetSSIArgStruct
 void InitGetSSIArgs(GetSSIArgStruct *Args);
 void GetSurfaceSurfaceInteractions(GetSSIArgStruct *Args);
 void AddSurfaceZetaContributionToBEMMatrix(GetSSIArgStruct *Args);
+
 // fill a zeroed NumEdges x NumEdges complex matrix with the
 // surface-impedance contribution to the diagonal BEM block of a
 // PEC SURFACE_IMPEDANCE surface (see SurfaceSurfaceInteractions.cc)
