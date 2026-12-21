@@ -226,6 +226,16 @@ to be applied to your geometry. Each output quantity you
 request will be separately computed and reported for 
 each transform you request.
 
+Geometries may contain one-region `SURFACE` sections with a
+`SURFACE_IMPEDANCE` (impedance sheets, e.g. graphene-like layers);
+such sheets act as thermal sources whose emission strength is set
+by the dissipative part `Re(Zeta)` of the surface impedance. Sheet
+thermal sources are currently supported only with the `--EMTPFT`
+method; `--OPFT`, the `--DSI*` methods and `--SRFlux`/`--EPFile`
+are rejected with a diagnostic for geometries containing impedance
+sheets. (True PEC surfaces remain non-emitting, as the
+`Zeta = 0` limit.)
+
 #### Options specifying frequencies
 
 ````--omega 1.23
