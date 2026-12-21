@@ -134,6 +134,21 @@ std::unique_ptr<SNEQData> CreateSNEQData(const char *GeoFile, const char *TransF
   SNEQD->DoBZIntegration = (G->LBasis != nullptr) && DoBZIntegration;
   bool IncludeKBlochMain = (G->LBasis != nullptr) && !SNEQD->DoBZIntegration;
 
+  /*--------------------------------------------------------------*/
+  /*- SURFACE_IMPEDANCE sheets are not supported on periodic      */
+  /*- geometries: the BEM assembly skips AddSurfaceZeta... for    */
+  /*- LDim>0 (home-cell contributions come via the displaced      */
+  /*- inner-grid path, outer cells via the GBar-interpolated      */
+  /*- path; both bail out early), so a sheet would silently act   */
+  /*- as a plain PEC surface. Reject rather than mislead.          */
+  /*--------------------------------------------------------------*/
+  if (G->LDim > 0)
+   for (int ns=0; ns<G->NumSurfaces; ns++)
+    if (G->Surfaces[ns]->SurfaceZeta != nullptr)
+     ErrExit("LATTICE geometries with SURFACE_IMPEDANCE surfaces are "
+             "not supported (periodic BEM assembly drops the sheet "
+             "impedance contribution)");
+
   if (pFileBase != nullptr)
    SNEQD->FileBase = pFileBase;
   else
