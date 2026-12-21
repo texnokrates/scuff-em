@@ -1,0 +1,54 @@
+# Workstation Notes — machine `belgrad` (2026-12-21)
+
+Machine-local facts for the `belgrad` workstation (Debian, GCC 14.2 as
+the system compiler). Written during the upstream issue #117 session;
+details of that session live in the top-level
+`upstream-issues-triage-2026-12-03.md` (section 2f).
+
+## Toolchain & static analysis
+
+- System compiler: GCC 14.2 (`/usr/bin/g++-14`, plain `g++` = 14.2). The
+  clang-tidy changed-lines ratchet (AGENTS.md recipe) needs the toolchain
+  pin adapted to this machine: `-extra-arg="--gcc-install-dir=/usr/lib/gcc/x86_64-linux-gnu/14"`
+  (the `ai_notes/local/brute/` notes specify GCC 13 for `brute`; `belgrad`
+  has GCC 14). Without the pin, clang-tidy-22 fails to resolve standard
+  headers (`<complex>`, `<cmath>` file-not-found) on this machine.
+- `clang-tidy-22` and `clang-tidy-diff-22.py` are at `/usr/bin/`; there is
+  no clang-tidy-18 locally, so the CI-version ratchet is approximated with
+  22 (as on `brute`).
+- `gmsh` is installed (`/usr/bin/gmsh`), although the test suite does not
+  rely on it (test meshes are generated inline in the Python tests).
+
+## Running the test suites
+
+- The machine has **6 cores** (`nproc`), and it is shared with other
+  users (typical background load ≈ 4). `SCUFF_TEST_OMP_THREADS=2` is
+  the default in all trees. Run **one** suite at a time:
+  launching the `build/` and `build-asan/` suites concurrently drove the
+  load average to 36–48 (≈ 7× oversubscribed), under which 13 of the 22
+  ASan tests hit their ctest `TIMEOUT` budgets (`Mie`, `Fresnel`,
+  `TMatrixCli`, `BEMComplexOmega`, ...) with no sanitizer diagnostics.
+  The suite re-runs alone at `-j 2` pass everything except `Mie`
+  (next bullet).
+- `Mie` under ASan needs **~1850 s** wall on this box (measured
+  directly: `cd build-asan/tests/Mie && CHECKSCUFFDATA=…/bin/CheckSCUFFData
+  PATH=…/build-asan/bin:$PATH OMP_NUM_THREADS=2 bash tests/Mie/TestMie.sh`),
+  i.e. ~50 s over its 1800 s ctest `TIMEOUT`, so the ASan full suite
+  cannot finish green here; the functional reference checks all pass
+  and `ctest --timeout` cannot lift a per-test property, so for full
+  -ASan verification either run TestMie.sh directly or accept `Mie`
+  as the known budget casualty (it passes in `build/` in-budget).
+
+- After editing `tests/CMakeLists.txt`, remember that each tree only
+  registers new tests when its CMake configuration is re-run
+  (`cmake --build <tree>` is enough) — otherwise a new test is silently
+  absent from `ctest` in that tree.
+
+## Standing build directories
+
+`build/` (RelWithDebInfo, sanitizers OFF), `build-asan/`
+(RelWithDebInfo + `SCUFF_ENABLE_SANITIZERS=ON`), `build-dev/`
+(`SCUFF_BUILD_DEV_PROGRAMS=ON`). The three-tree `build-full` /
+`build-min` / `build-clang-pthreads` setup documented for `brute` has
+not (yet) been reproduced here; `build/` and `build-asan/` both link the
+distro BLAS/LAPACK stack.

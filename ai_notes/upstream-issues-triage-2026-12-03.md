@@ -1,4 +1,4 @@
-# Upstream `HomerReid/scuff-em` Open Issues Triage (2026-12-03; updated 2026-12-04)
+# Upstream `HomerReid/scuff-em` Open Issues Triage (2026-12-03; updated 2026-12-21)
 
 Triage of open issues on <https://github.com/HomerReid/scuff-em/issues> as of 2026-12-03 (102 open non-PR issues total; 19 installation/packaging/build-environment issues excluded, along with pure usage/documentation/Python-wrapper questions).
 
@@ -10,12 +10,12 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 
 | Status | Issues |
 |---|---|
-| **Fixed in our fork** | #250/#184 (GMSH MSH v4), #246 (`scuff-integrate` `.SRFlux` `DataColumn 0`), #245 (`--TransFile` in `scuff-scatter` & `scuff-ldos`), #217 (`LATTICE` in `scuff-neq` + periodic `libscuff`/`libTriInt` fixes), #231 (`scuff-rf` `--FVMesh`), #190 (`scuff-rf` port files), #237/#229/#180 (`scuff-integrate` `.SIFlux` integration), #47 (LU-factorized `HMatrix` HDF5 round trip), #234 (`scuff-rf` NULL `FILE*` on unwritable output paths), #218 (1D Ewald `EOpt` overflow for fine 1D periodic fibers), #155 (`scuff-neq` `--DSIPoints`/`--DSIMesh` dispatch + unchecked file opens), #232 (EMTPFT/MomentPFT extinction with multiple incident fields), #115 (`scuff-neq` `--PlotFlux` with `--EMTPFT`), #54 (CRLF input files), #98 (magnetic-dipole point sources in `scuff-scatter`) |
+| **Fixed in our fork** | #250/#184 (GMSH MSH v4), #246 (`scuff-integrate` `.SRFlux` `DataColumn 0`), #245 (`--TransFile` in `scuff-scatter` & `scuff-ldos`), #217 (`LATTICE` in `scuff-neq` + periodic `libscuff`/`libTriInt` fixes), #231 (`scuff-rf` `--FVMesh`), #190 (`scuff-rf` port files), #237/#229/#180 (`scuff-integrate` `.SIFlux` integration), #47 (LU-factorized `HMatrix` HDF5 round trip), #234 (`scuff-rf` NULL `FILE*` on unwritable output paths), #218 (1D Ewald `EOpt` overflow for fine 1D periodic fibers), #155 (`scuff-neq` `--DSIPoints`/`--DSIMesh` dispatch + unchecked file opens), #232 (EMTPFT/MomentPFT extinction with multiple incident fields), #115 (`scuff-neq` `--PlotFlux` with `--EMTPFT`), #54 (CRLF input files), #98 (magnetic-dipole point sources in `scuff-scatter`), #117 (EMT-method `SURFACE_IMPEDANCE` thermal sources; see section 2f) |
 | **Partially addressed in our fork** | #22 (PFT unit tests), #18 (const-correctness), #141 (`scuff-tmatrix` factor/units) |
 | **Reproduced / Confirmed still present** | #117 |
 | **Partially addressed in our fork** (also see next table row) | #236/#211/#145 — `scuff-rf` substrate support landed 2026-12-06; `scuff-ldos`/`scuff-scatter` halves still open |
 | **Not yet tested (nontrivial / needs full repro)** | #247, #243, #208, #171, #144, #139, #130, #120, #96, #82, #64, #58, #57, #29, #24 |
-| **Open functionality gaps** | #173, #143, #44/#38 |
+| **Open functionality gaps** | #173, #143, #44/#38; #117 EMT-method sheet thermal sources fixed 2026-12-21 (section 2f); OPFT/DSI sheet-source trace formalism still open |
 
 ---
 
@@ -222,6 +222,32 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 
 ---
 
+## 2f. Issues Fixed in Our Fork (Seventh Batch, 2026-12-21)
+
+### #117 — `scuff-neq` support for `SURFACE_IMPEDANCE` as thermal sources
+- **Link:** <https://github.com/HomerReid/scuff-em/issues/117>
+- **Summary:** `applications/scuff-neq/WriteFlux.cc` skipped all surfaces with `IsPEC == true` as thermal sources, which also excluded finite-impedance (`SURFACE_IMPEDANCE`) one-region sheets — the natural scuff-EM representation of graphene-like layers — from acting as thermal emitters. Upstream discussion (Homer Reid, Sep 2016) acknowledged the gap but it was never implemented.
+- **Representation recap:** a one-region `SURFACE ... REGIONS R` carries `IsPEC == true` and `NumBFs = NumEdges` (electric-current unknowns only, stride-1 rows in the BEM matrix); a finite `SURFACE_IMPEDANCE Zeta` (dimensionless, in units of $Z_0$) adds a `-Zeta·Overlap` term to the raw (K,K) self-block via `AddSurfaceZetaContributionToBEMMatrix`. A true PEC is the `Zeta == 0` limit.
+- **Formalism (2026-12-21):** the dressed-Rytov stamp for volume bodies (`ComputeDRMatrix`) is `−Θ(4/π)·M⁻¹·Sym(TInt[s])·M⁻¹†`, i.e. Rodriguez, Reid & Johnson, PRB **88**, 054305 (2013) Eq. (8): the bare correlation is the symmetrized portion of the source body's self-block retaining only the medium in which its currents flow. For an impedance sheet that portion is the `−Zeta·Overlap` term itself, so the sheet stamp is `−RYTOVPF·ZVAC·Re(Zeta)·Overlap ≥ 0` per edge pair (positive semidefinite for passive sheets; **exactly zero** for lossless sheets (`Re(Zeta)=0`) and for the PEC limit (`Zeta→0`)), stamped at stride-1 rows with the (K,K) `ZVAC` transformation factor. The same Gram matrix (`RWGSurface::GetOverlap`) appears in the BEM impedance term and in OPFT's Ohmic dissipation term, so correlation and dissipation are conjugate as FDT requires.
+- **Fixes:**
+  1. `WriteFlux.cc`: `IsActiveSource` now admits `IsPEC && SurfaceZeta` surfaces; `ComputeDRMatrix` gained the sheet branch above (and an `Omega` parameter, needed to evaluate `Zeta(w,x,y,z)`); the `.byRegion` accumulation skips the nonexistent interior region of one-region source surfaces (`nsr2 > 0`, previously `nsr2 != 0`, which misattributed sheet emission to the environment row).
+  2. `WriteFlux.cc`: `UndoSCUFFMatrixTransformation` rewritten surface-aware (electric/magnetic rows alternate per surface; PEC and sheet surfaces carry K rows at stride 1). The old stride-2 global walk silently mis-scaled the BEM matrix for any geometry containing a PEC surface (and read/wrote out of bounds for odd `TotalBFs`); identical entry-by-entry operations (same entries, same factors, applied once each) for geometries without PEC/sheet surfaces, hence bit-identical output there; the full `build/` CTest suite (23/23, including the `Mie` PFT reference data and the `scuff-neq` regressions) is green with the rewrite.
+  3. `libscuff/GetPFT.cc`: `GetKNBilinears`'s DR branch is now `IsPEC`-aware (stride-1 KK reads, zero KN/NK/NN for sheet/PEC surfaces) — required for the EMT method with sheet destinations/sources.
+  4. `libscuff/SurfaceSurfaceInteractions.cc`: the Zeta evaluation point (centroid of the panel(s) shared by an edge pair) factored into a shared `GetSurfaceZetaAtEdgePair()` helper (declared in `libscuffInternals.h`, used by both the BEM impedance term and the new stamp); and the impedance term is now stamped for the periodic-geometry innermost unit-cell self-block (the old `Args->Displacement != 0` early return fired for the zero displacement passed by the PBC path, silently degrading periodic sheets to PEC in their BEM matrices).
+- **Scope: EMT method only, guarded.** Systematic cross-method validation on an isolated sheet and sheet+body geometries showed the EMT readings of the new sheet DR are physically consistent, while the OPFT and DSI/SRFlux trace formulas are **not**:
+  - EMT: reciprocity (1,2)↔(2,1) to 1e-6; `PRad = −PAbs`; zero self-force by symmetry; isolated-sheet emission matches a Kirchhoff channel-integration of its scuff-scatter absorption cross-section to ~5% (angular-quadrature limited); lossless sheet emits exactly 0; `Zeta→0` emission vanishes.
+  - OPFT: the sheet-destination cross-rows with volume sources match EMT (the Ohmic `ZS` term, 2015 vintage, is KNVector/DR-consistent — proven by a rank-one DR test reproducing the KNVector mode exactly), but the sheet-source `(s,s)` row comes out `+Tr[Ohmic·DR]` where the volume-validated convention is `−Scat`-trace; no positive-semidefinite correlation can satisfy both, i.e. the one-region trace formalism needs an extinction-folding analog of the volume KN−NK structure that was never written (upstream never exercised sheet sources).
+  - DSI/SRFlux: sign-flipped sheet-source self rows (right magnitude, wrong sign) and inconsistent sheet-destination rows.
+  - Therefore `scuff-neq` now rejects `--OPFT`, `--DSI*`/`--DSIMesh` and `--SRFlux`/`--EPFile` for geometries containing `SURFACE_IMPEDANCE` surfaces with an explicit diagnostic instead of silently returning wrong numbers; sheets as destinations/scatterers remain supported in every method, and `--EMTPFT` supports them as sources too.
+- **Validation:** new CTest `tests/TestScuffNEQSheets.py` (`ScuffNEQSheets`): EMT reciprocity and `PRad=−PAbs` on a sheet+octahedron geometry; two-sheet reciprocity and z-force antisymmetry `FZ(1,2) = −FZ(2,1)`; exact-zero lossless-sheet rows (and `<1e-9` absorption of a lossless sheet from a lossy body, the trace-mode extinction residue); PEC-limit emission vanishing and PEC-limit deterministic scattering matching a true PEC plate (and a lossless reactive sheet scattering *differently* from PEC, proving the impedance term is active); the guard rejections; sheet-free geometries still accepting all methods.
+- **Verification:** full `build/` CTest suite 23/23, including the `Mie` PFT reference data (the fidelity gate for untouched code paths) and all existing `scuff-neq` regressions. ASan+UBSan on `build-asan/`: 22/23 green including the new `ScuffNEQSheets`, zero sanitizer diagnostics anywhere; the lone red is `Mie` exceeding its 1800 s ctest budget by ~50 s of pure wall clock on the 6-core workstation (1849 s timed directly with all reference checks passing — a test-budget/machine property documented in `ai_notes/local/belgrad/`; a first suite attempt had additionally lost 13 tests to timeouts under ~7x oversubscription when both suites ran concurrently). clang-tidy-22 changed-lines ratchet clean on all touched files; `build-dev/` rebuilt.
+- **Known open items (documented, not bugs in what is shipped):**
+  - The OPFT/DSI one-region trace formalism above is the main open piece; deriving the sheet extinction-folding (or the Langevin noise-RHS structure `S = ZSG·ν·ZSG†`, which was tested numerically and does not restore the identity either) requires the FSC trace formalism for one-region surfaces.
+  - Open-surface sheets carry no basis functions on boundary edges unless `SCUFF_HALF_RWG` is set; absolute sheet cross-sections depend on that basis choice (a closed-mesh thin film converges to a different absolute value than the open sheet at matched lateral refinement). Relative checks (reciprocity, limits) are unaffected.
+  - Periodic (`LATTICE`) sheet geometries now get the correct impedance term in their BEM matrices (item 4 above; deterministic scattering), but `--EMTPFT` is upstream-`ErrExit`ed for `LDim>0`, so periodic sheet *thermal* sources have no supported method yet.
+
+---
+
 ## 3. Bugs Not Yet Tested (Nontrivial / Needs Further Repro)
 
 ### #247 — Inconsistent polarizability results on different machines using `scuff-static`
@@ -338,8 +364,8 @@ Evaluated against our fork on branch `oc` at commit `19047869`.
 
 ### #117 — `scuff-neq` support for `SURFACE_IMPEDANCE` as thermal sources
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/117>
-- **Summary:** `applications/scuff-neq/WriteFlux.cc:321` skips all surfaces with `IsPEC == true`, which also excludes finite-impedance (`SURFACE_IMPEDANCE`) sheets from acting as thermal emitters.
-- **Status:** **Still open** on `oc` (confirmed at `applications/scuff-neq/WriteFlux.cc:321`).
+- **Summary:** `applications/scuff-neq/WriteFlux.cc` skips all surfaces with `IsPEC == true`, which also excludes finite-impedance (`SURFACE_IMPEDANCE`) sheets from acting as thermal emitters.
+- **Status:** **FIXED** for the EMT method (2026-12-21; see section 2f) — sheets are active thermal sources via the symmetrized-impedance Rytov stamp; OPFT/DSI/SRFlux with sheet sources are cleanly rejected pending the one-region trace formalism.
 
 ### #98 — Magnetic dipole incident field in `scuff-scatter` CLI
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/98>

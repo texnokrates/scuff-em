@@ -43,8 +43,8 @@ Shared cross-session engineering notes for SCUFF-EM. Read the relevant note(s) b
 
 Notes that apply to a single build machine live in `ai_notes/local/<machine-name>/` and are exempt from the machine-independence expectations of top-level notes: they may contain machine-local paths, commands, and recipes (toolchain quirks, locally installed dependencies, per-machine build/test conventions, environment divergences). Top-level notes remain machine-independent — keep absolute paths and machine-specific install recipes out of them.
 
-=======
 - [`local/brute/`](local/brute/) — workstation `brute`: [`workstation-build-and-test-2026-12-03.md`](local/brute/workstation-build-and-test-2026-12-03.md) — three-build verification convention (`build-full` GSL+libGDSII ON / `build-min` all OFF, both gcc-13+OpenMP; `build-clang-pthreads` clang-23+Pthreads backend, all with sanitizers; intentionally divergent BLAS/LAPACK), `~/.local` dependency installs (GSL 2.8, PIC libGDSII, LLVM 23), toolchain shadowing and LSan/ptrace gotchas.
+- [`local/belgrad/`](local/belgrad/) — workstation `belgrad`: [`workstation-build-and-test-2026-12-21.md`](local/belgrad/workstation-build-and-test-2026-12-21.md) — GCC 14.2 system toolchain, clang-tidy-22 ratchet with the `--gcc-install-dir=…/14` pin, standing `build/`+`build-asan/`+`build-dev/` trees.
 
 ---
 
