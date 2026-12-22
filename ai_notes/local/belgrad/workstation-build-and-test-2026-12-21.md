@@ -28,16 +28,25 @@ details of that session live in the top-level
   load average to 36–48 (≈ 7× oversubscribed), under which 13 of the 22
   ASan tests hit their ctest `TIMEOUT` budgets (`Mie`, `Fresnel`,
   `TMatrixCli`, `BEMComplexOmega`, ...) with no sanitizer diagnostics.
-  The suite re-runs alone at `-j 2` pass everything except `Mie`
-  (next bullet).
-- `Mie` under ASan needs **~1850 s** wall on this box (measured
-  directly: `cd build-asan/tests/Mie && CHECKSCUFFDATA=…/bin/CheckSCUFFData
-  PATH=…/build-asan/bin:$PATH OMP_NUM_THREADS=2 bash tests/Mie/TestMie.sh`),
+- *Update 2026-12-22 (test-suite sampling reductions, see
+  `ai_notes/test-suite-speedups-2026-12-22.md`):* the `Mie` ASan budget
+  casualty below is FIXED — `Mie` under ASan now passes in **729 s**
+  (6-frequency sweep) vs ~1850 s at 15 frequencies; `ScuffNEQImpedance`
+  under ASan dropped from ~3029 s to **603 s**. Also note:
+  `BEMComplexOmega` under ASan triggers the (pre-existing, by-design)
+  global-MatProp/cmatheval exit leak recorded in
+  `complex-omega-audit-2026-12-06.md` — run it with
+  `ASAN_OPTIONS=detect_leaks=0`; its 11 CR checks then pass with
+  residuals identical to the native run.
+- *(Historical)* `Mie` under ASan needed **~1850 s** wall on this box
+  (measured directly: `cd build-asan/tests/Mie &&
+  CHECKSCUFFDATA=…/bin/CheckSCUFFData PATH=…/build-asan/bin:$PATH
+  OMP_NUM_THREADS=2 bash tests/Mie/TestMie.sh`),
   i.e. ~50 s over its 1800 s ctest `TIMEOUT`, so the ASan full suite
-  cannot finish green here; the functional reference checks all pass
-  and `ctest --timeout` cannot lift a per-test property, so for full
-  -ASan verification either run TestMie.sh directly or accept `Mie`
-  as the known budget casualty (it passes in `build/` in-budget).
+  could not finish green here; the functional reference checks all
+  passed and `ctest --timeout` cannot lift a per-test property, so for
+  full-ASan verification either run TestMie.sh directly or accept
+  `Mie` as the known budget casualty (it passed in `build/` in-budget).
 
 - ASan suite runs must follow the split convention (see
   `ai_notes/build-and-repo-architecture-2026-12-02.md`): unit set with
