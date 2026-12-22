@@ -24,6 +24,13 @@
  */
 #include <stdio.h>
 #include <stdlib.h>
+#include <algorithm>
+#include <cerrno>
+#include <cstring>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <vector>
 
 #include <libhrutil.h>
 #include <libIncField.h>
@@ -35,13 +42,12 @@
 #define II cdouble (0.0,1.0)
 
 using namespace scuff;
-FILE *LogFile=nullptr;
 
 /***************************************************************/
 /* data structure containing everything needed to evaluate the */
 /* integrand of the half-space DGF integral                    */
 /***************************************************************/
-using HalfSpaceData = struct HalfSpaceData
+struct HalfSpaceData
  {
    HMatrix *XMatrix=nullptr;
    cdouble Omega=0.0;     // angular frequency
@@ -51,7 +57,7 @@ using HalfSpaceData = struct HalfSpaceData
    double *kBloch=nullptr;    // point in Brillouin zone
    bool Accumulate=false;
 
-   double Workspace[12]={};
+   double Workspace[12]={};   // AmosBessel workspace (4*NumOrders doubles)
    bool Polar=false;
    bool Propagating=false;
 
@@ -76,7 +82,7 @@ void HalfSpaceDGFIntegrand(const double *q, HalfSpaceData *Data,
 
   int IDim = 18*XMatrix->NR;
   if (Data->Accumulate == false)
-   memset(Integrand, 0, IDim*sizeof(cdouble));
+   std::fill(Integrand, Integrand + IDim, cdouble{0.0});
 
   // Polar = true --> we have already integrated out 
   //                  q_Theta to yield Bessel functions,
@@ -90,14 +96,15 @@ void HalfSpaceDGFIntegrand(const double *q, HalfSpaceData *Data,
   double q2, qMag, Jacobian=1.0;
   cdouble One, Cos, Sin, Cos2, Sin2, CosSin;
   if (Polar)
-   { 
-     if (Data->Propagating)
-      qMag     = q[0]*real(k0);
-     else 
-      { double Denom = 1.0/(1.0-q[0]);
-        qMag = real(k0) * (1.0 + q[0]*Denom);
-        Jacobian = Denom*Denom;
-      };
+   { // polar representation of the 2d q integral: the angular integral
+     // has already been carried out analytically (see the Bessel
+     // functions below, which bake in the 2\pi q factor of dq_x dq_y),
+     // leaving \int q\,dq = \int qMag (dqMag/du)\,du over the u-grid.
+     qMag = Data->Propagating ? q[0]*real(k0)
+                              : real(k0)/(1.0-q[0]);
+     double Denom = Data->Propagating ? 1.0 : 1.0/(1.0-q[0]);
+     Jacobian = real(k0) * Denom*Denom;
+     q2 = qMag*qMag;
    }
   else
    { q2       = q[0]*q[0] + q[1]*q[1];
@@ -167,7 +174,10 @@ void HalfSpaceDGFIntegrand(const double *q, HalfSpaceData *Data,
         double qRho = qMag*Rho;
         double TPQ = 2.0*M_PI*qMag;
         AmosBessel('J', qRho, 0.0, 3, false, J, Data->Workspace);
-        cdouble J1oqRho = (qRho==0.0 ? 0.0 : J[1]/qRho);
+        // lim_{z->0} J1(z)/z = J0(0)/2; using 0 here would silently
+        // zero the in-plane TE tensor for evaluation points on the
+        // source axis (Rho=0), the common LDOS case.
+        cdouble J1oqRho = (qRho==0.0 ? 0.5*J[0] : J[1]/qRho);
         cdouble Bracket = (J[0] - 2.0*J1oqRho - J[2]);
         One     = TPQ*J[0];
         Cos     = II*TPQ*J[1]*xHat;
@@ -203,19 +213,6 @@ void HalfSpaceDGFIntegrand(const double *q, HalfSpaceData *Data,
           += Jacobian * Factor * (rTM*MTE[Mu][Nu] + rTE*MTM[Mu][Nu]);
        };
 
-     if (LogFile)
-      { fprintf(LogFile,"%e %e ",qMag/real(k0),XSource[2]);
-        fprintf(LogFile,"%e %e %e %e ",real(rTE),imag(rTE),real(rTM),imag(rTM));
-        fprintf(LogFile,"%e ",imag(Factor*rTE*MTE[0][0]));
-        fprintf(LogFile,"%e ",imag(Factor*rTE*MTE[1][1]));
-        fprintf(LogFile,"%e ",imag(Factor*rTE*MTE[2][2]));
-        fprintf(LogFile,"%e ",imag(Factor*rTM*MTM[0][0]));
-        fprintf(LogFile,"%e ",imag(Factor*rTM*MTM[1][1]));
-        fprintf(LogFile,"%e ",imag(Factor*rTM*MTM[2][2]));
-        fprintf(LogFile,"\n");
-      };
-
-
    };
 }
 
@@ -226,14 +223,14 @@ void HalfSpaceDGFIntegrand(const double *q, HalfSpaceData *Data,
 /***************************************************************/
 void HalfSpaceDGFSummand(double *Gamma, void *UserData, double *Sum)
 {
-  HalfSpaceData *Data = (HalfSpaceData *)UserData;
-  double *kBloch    = Data->kBloch;
-  
+  HalfSpaceData *Data = static_cast<HalfSpaceData *>(UserData);
+  double *kBloch = Data->kBloch;
+
   double q[2];
   q[0] = kBloch[0] + Gamma[0];
   q[1] = kBloch[1] + Gamma[1];
-  
-  HalfSpaceDGFIntegrand(q, (HalfSpaceData *)UserData, (cdouble *)Sum);
+
+  HalfSpaceDGFIntegrand(q, Data, reinterpret_cast<cdouble *>(Sum));
 }
 
 /***************************************************************/
@@ -248,12 +245,7 @@ void GetHalfSpaceDGFs_BZ(HMatrix *XMatrix,
                          HMatrix *GMatrix)
 { 
   int IDim = 18*XMatrix->NR;
-  static int IDimSave=0;
-  static cdouble *Sum=nullptr;
-  if (IDimSave<IDim)
-   { IDimSave=IDim;
-     Sum = (cdouble *)reallocEC(Sum, IDim*sizeof(cdouble));
-   };
+  std::vector<cdouble> Sum(IDim, cdouble{0.0});
 
   cdouble Epsilon=0.0, Mu=0.0;
   if (MP && MP->IsPEC() == false )
@@ -270,8 +262,8 @@ void GetHalfSpaceDGFs_BZ(HMatrix *XMatrix,
   Data->Accumulate  = true;
  
   Log("Evaluating BZ sum for DGF integrand at kBloch=(%e,%e)...", kBloch[0], kBloch[1]);
-  GetLatticeSum(HalfSpaceDGFSummand, (void *)Data, 2*IDim, RLBasis,
-                (double *)Sum, AbsTolSum, RelTolSum, MaxCells);
+  GetLatticeSum(HalfSpaceDGFSummand, static_cast<void *>(Data), 2*IDim, RLBasis,
+                reinterpret_cast<double *>(Sum.data()), AbsTolSum, RelTolSum, MaxCells);
   Log("...%i lattice cells summed",Data->nCalls);
 
   int NX = XMatrix->NR;
@@ -288,7 +280,8 @@ int HalfSpaceDGFIntegrand_Polar(unsigned ndim, const double *u,
 { 
   (void) ndim;
   (void) fdim;
-  HalfSpaceDGFIntegrand(u, (HalfSpaceData *)UserData, (cdouble *)fval);
+  HalfSpaceDGFIntegrand(u, static_cast<HalfSpaceData *>(UserData),
+                        reinterpret_cast<cdouble *>(fval));
   return 0;
 }
 
@@ -303,14 +296,11 @@ void GetHalfSpaceDGFs_Polar(HMatrix *XMatrix, cdouble Omega,
   /*--------------------------------------------------------------*/
   int NX = XMatrix->NR;
   int IDim = 18*NX;
-  static int IDimSave=0;
-  static cdouble *Integral1=nullptr, *Integral2=nullptr, *Error=nullptr;
-  if (IDimSave!=IDim)
-   { IDimSave = IDim;
-     Integral1 = (cdouble *)reallocEC(Integral1, IDim * sizeof(cdouble));
-     Integral2 = (cdouble *)reallocEC(Integral2, IDim * sizeof(cdouble));
-     Error     = (cdouble *)reallocEC(Error, IDim * sizeof(cdouble));
-   };
+  // hcubature returns fdim=2*IDim real numbers (the complex components
+  // interleaved), i.e. exactly IDim cdouble slots per buffer.
+  std::vector<cdouble> Integral1(IDim, cdouble{0.0});
+  std::vector<cdouble> Integral2(IDim, cdouble{0.0});
+  std::vector<cdouble> Error(IDim, cdouble{0.0});
 
   /*--------------------------------------------------------------*/
   /*--------------------------------------------------------------*/
@@ -321,38 +311,34 @@ void GetHalfSpaceDGFs_Polar(HMatrix *XMatrix, cdouble Omega,
 
   Log("Evaluating qr integral for DGFs at %i points...",NX);
 
-  double Lower, Upper;
+  double Lower=0.0, Upper=1.0;
   HalfSpaceData MyData, *Data=&MyData;
   Data->XMatrix    = XMatrix;
-  Data->Omega      = Omega; 
+  Data->Omega      = Omega;
   Data->Epsilon    = Epsilon;
-  Data->Mu         = Mu;     
+  Data->Mu         = Mu;
   Data->Polar      = true;
   Data->Accumulate = false;
 
-  Lower=0.0;
-  Upper=1.0;
   Data->nCalls      = 0;
-  Data->Propagating= true;
-  hcubature(2*IDim, HalfSpaceDGFIntegrand_Polar, (void *)Data, 1,
-            &Lower, &Upper, MaxEvals, AbsTol, RelTol, 
-            ERROR_INDIVIDUAL, (double *)Integral1, (double *)Error);
+  Data->Propagating = true;
+  hcubature(2*IDim, HalfSpaceDGFIntegrand_Polar, static_cast<void *>(Data), 1,
+            &Lower, &Upper, MaxEvals, AbsTol, RelTol,
+            ERROR_INDIVIDUAL, reinterpret_cast<double *>(Integral1.data()),
+            reinterpret_cast<double *>(Error.data()));
   Log(" small-q integral: %i calls",Data->nCalls);
 
-  Lower=0.0;
-  Upper=1.0;
   Data->nCalls      = 0;
   Data->Propagating = false;
-  hcubature(2*IDim, HalfSpaceDGFIntegrand_Polar, (void *)Data, 1, 
-            &Lower, &Upper, MaxEvals, AbsTol, RelTol, 
-            ERROR_INDIVIDUAL, (double *)Integral2, (double *)Error);
+  hcubature(2*IDim, HalfSpaceDGFIntegrand_Polar, static_cast<void *>(Data), 1,
+            &Lower, &Upper, MaxEvals, AbsTol, RelTol,
+            ERROR_INDIVIDUAL, reinterpret_cast<double *>(Integral2.data()),
+            reinterpret_cast<double *>(Error.data()));
   Log(" large-q integral: %i calls",Data->nCalls);
 
- 
   for(int nx=0; nx<NX; nx++)
    for(int ng=0; ng<18; ng++)
     GMatrix->SetEntry(nx, ng, Integral1[18*nx + ng] + Integral2[18*nx + ng]);
-  
 }
 
 /***************************************************************/
@@ -392,10 +378,8 @@ void GetGroundPlaneDGFs(HMatrix *XMatrix,
      /* columns of DGF are fields of image source at eval point    **/
      /***************************************************************/
      for(int Nu=0; Nu<3; Nu++)
-      { 
-        cdouble P[3], EH[6];
-
-        memset(P, 0, 3*sizeof(cdouble));
+      {
+        cdouble P[3] = {}, EH[6];
         P[Nu] = (Nu==2) ? 1.0 : -1.0;
         PS.SetP(P);
         PS.SetType(LIF_ELECTRIC_DIPOLE);
@@ -415,38 +399,6 @@ void GetGroundPlaneDGFs(HMatrix *XMatrix,
 }
 
 /***************************************************************/
-/* Vacuum DGFs computed by the plane-wave decomposition        */
-/***************************************************************/
-#if 0
-int GetVacuumDGFs(double *XSource, double *XDest,
-                  cdouble Omega, double kBloch[2],
-                  HMatrix *RLBasis, double BZVolume,
-                  double RelTol, double AbsTol, int MaxCells,
-                  cdouble GE[3][3], cdouble GH[3][3])
-{ 
- 
-  HalfSpaceData MyHalfSpaceData, *Data=&MyHalfSpaceData;
-  Data->XSource = XSource;
-  Data->XDest   = XDest;
-  Data->Omega   = Omega;
-  Data->kBloch  = kBloch;
-  Data->Epsilon = 0.0;
-
-  cdouble Sum[18];
-  int NumCells=GetLatticeSum(DGFSummand, (void *)Data, 36, RBasis,
-                            (double *)Sum, AbsTol, RelTol, MaxCells);
-
-  for(int Mu=0; Mu<3; Mu++)
-   for(int Nu=0; Nu<3; Nu++)
-    { GE[Mu][Nu] = BZVolume*Sum[0 + 3*Mu + Nu]/(4.0*M_PI*M_PI);
-      GH[Mu][Nu] = BZVolume*Sum[9 + 3*Mu + Nu]/(4.0*M_PI*M_PI);
-    };
-
-  return NumCells;
-}
-#endif
-
-/***************************************************************/
 /* Compute half-space DGFs by direct methods, i.e. bypassing   */
 /* the Brillouin-zone sum.                                     */
 /***************************************************************/
@@ -456,17 +408,24 @@ void ProcessHalfSpaceDGFs(HVector *OmegaPoints,
                           double RelTol, double AbsTol, int MaxEvals)
 {
   MatProp::SetLengthUnit(1.0e-6);
-  MatProp *MP = HalfSpace ? new MatProp(HalfSpace) : nullptr;
+  std::unique_ptr<MatProp> MP = HalfSpace
+                              ? std::make_unique<MatProp>(HalfSpace) : nullptr;
   const char *Label = HalfSpace ? HalfSpace : "GroundPlane";
 
   for(int nep=0; nep<nEPFiles; nep++)
-   { 
+   {
      auto XMatrix = std::make_unique<HMatrix>(EPFiles[nep]);
      int NX = XMatrix->NR;
      bool TwoPointDGF = (XMatrix->NC==6);
      auto GMatrix = std::make_unique<HMatrix>(NX, 18, LHM_COMPLEX);
-     
-     FILE *f=vfopen("%s.%s.DGFs","w",GetFileBase(EPFiles[nep]),Label);
+
+     std::string OutFileName
+       = std::filesystem::path(EPFiles[nep]).stem().string() + "." + Label + ".DGFs";
+     using UniqueFile = std::unique_ptr<FILE, int (*)(FILE *)>;
+     UniqueFile FileHolder(fopen(OutFileName.c_str(),"w"), &fclose);
+     if (!FileHolder)
+      ErrExit("error opening output file %s: %s",OutFileName.c_str(),strerror(errno));
+     FILE *f=FileHolder.get();
      fprintf(f,"# scuff-ldos ran on %s (%s)\n",GetHostName(),GetTimeString());
      fprintf(f,"# data file columns: \n");
      fprintf(f,"#  1, 2, 3 {x,y,z} (source point)\n");
@@ -498,13 +457,11 @@ void ProcessHalfSpaceDGFs(HVector *OmegaPoints,
 
      for(int nOmega=0; nOmega<OmegaPoints->N; nOmega++)
       { cdouble Omega = OmegaPoints->GetEntry(nOmega);
-LogFile=fopen("/tmp/ADGFs.log","w");
         if (HalfSpace)
-         GetHalfSpaceDGFs_Polar(XMatrix.get(), Omega, MP,
+         GetHalfSpaceDGFs_Polar(XMatrix.get(), Omega, MP.get(),
                                 RelTol, AbsTol, MaxEvals, GMatrix.get());
         else
          GetGroundPlaneDGFs(XMatrix.get(), Omega, nullptr, nullptr, GMatrix.get());
-fclose(LogFile);
 
         double PreFac = abs(Omega)/M_PI;
         for(int nx=0; nx<NX; nx++)
@@ -528,8 +485,6 @@ fclose(LogFile);
         fprintf(f,"\n\n");
         fflush(f);
       };
-
-     fclose(f);
 
    };
 
