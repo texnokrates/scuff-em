@@ -349,6 +349,31 @@ if(BUILD_TESTING)
         "$<TARGET_FILE:scuff-ldos>"
     )
     set_tests_properties(ScuffLDOSHalfSpace PROPERTIES TIMEOUT 300)
+
+    # Regression test for scuff-tmatrix normalization: sphere diagonal
+    # T-matrix entries vs analytic Mie coefficients (upstream issue #141),
+    # also covering relative MESHPATH .scuffgeo parsing.
+    add_test(NAME TMatrixSphere
+      COMMAND "${CMAKE_COMMAND}" -E env
+        "OMP_NUM_THREADS=${SCUFF_TEST_OMP_THREADS}"
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/TestTMatrixSphere.py"
+        "$<TARGET_FILE:scuff-tmatrix>"
+    )
+    set_tests_properties(TMatrixSphere PROPERTIES TIMEOUT 600)
+
+    # Regression test for scuff-neq --EPFile consistency between
+    # --TransFile displacements and direct .scuffgeo displacements
+    # (upstream issue #58; also covers the region-membership
+    # untransform path of #245's machinery).
+    add_test(NAME ScuffNEQEPTrans
+      COMMAND "${CMAKE_COMMAND}" -E env
+        "OMP_NUM_THREADS=${SCUFF_TEST_OMP_THREADS}"
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/TestScuffNEQEPTrans.py"
+        "$<TARGET_FILE:scuff-neq>"
+    )
+    set_tests_properties(ScuffNEQEPTrans PROPERTIES TIMEOUT 1200)
   endif()
 endif()
 
