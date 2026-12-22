@@ -398,6 +398,19 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/ParallelPlates.msh"
     )
     set_tests_properties(ScuffStaticPlates PROPERTIES TIMEOUT 600)
+
+    # Regression test for scuff-neq multi-material junctions
+    # (upstream #96): SCUFF_HALF_RWG geometry mixing open junction
+    # shells with a closed body (former null-memcpy UB in
+    # InitRWGSurface), junction detection count, and body reciprocity.
+    add_test(NAME ScuffNEQMMJ
+      COMMAND "${CMAKE_COMMAND}" -E env
+        "OMP_NUM_THREADS=${SCUFF_TEST_OMP_THREADS}"
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/TestScuffNEQMMJ.py"
+        "$<TARGET_FILE:scuff-neq>"
+    )
+    set_tests_properties(ScuffNEQMMJ PROPERTIES TIMEOUT 1200)
   endif()
 endif()
 
