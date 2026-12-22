@@ -155,7 +155,19 @@ QIFIPPIData *FIPPICache::GetQIFIPPIData(double **OVa, double **OVb, int ncv)
 
   {
     std::unique_lock<std::shared_mutex> Guard(FCLock);
-    Table.insert( FIPPIKeyValuePair(K, QIFD) );
+    /* re-check under the exclusive lock: between the shared-lock
+       lookup above and this insert, another thread may have computed
+       and inserted an entry for the same key. std::map::insert does
+       not overwrite, so without this step the losing thread's fresh
+       QIFIPPIData would be unreachable (intermittent LSan leaks in
+       every OpenMP assembly; surfaced by the periodic-sheet unit
+       test 2026-12-22). */
+    std::pair<FIPPIKeyValueMap::iterator,bool> Res
+     = Table.insert( FIPPIKeyValuePair(K, QIFD) );
+    if ( !Res.second )
+     { free(QIFD); // NOLINT(cppcoreguidelines-no-malloc) -- Table stores raw pointers
+       QIFD = Res.first->second;
+     }
   }
 
   return QIFD;
