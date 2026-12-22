@@ -1,8 +1,8 @@
-# Upstream `HomerReid/scuff-em` Open Issues Triage (2026-12-03; reorganized & verified 2026-12-21)
+# Upstream `HomerReid/scuff-em` Open Issues Triage (2026-12-03; reorganized & verified 2026-12-21; eighth batch 2026-12-22)
 
 Triage of open issues on <https://github.com/HomerReid/scuff-em/issues> as of 2026-12-03 (102 open non-PR issues total; 19 installation/packaging/build-environment issues excluded, along with pure usage/documentation/Python-wrapper questions).
 
-Evaluated against our fork on branch `oc`: initial triage at commit `19047869`; all fixes listed in section 2 are merged into `oc` (latest fix-bearing merge `cc43b903`). Re-verified 2026-12-21: the open-issue claims below were re-checked against current code; the 2026-12-21 seventh batch (section 2g) then fixed #117.
+Evaluated against our fork on branch `oc`: initial triage at commit `19047869`; all fixes listed in section 2 are merged into `oc` (latest fix-bearing merge `cc43b903`). Re-verified 2026-12-21: the open-issue claims below were re-checked against current code; the 2026-12-21 seventh batch (section 2g) then fixed #117. The 2026-12-22 eighth batch (section 2h, `upstream-issues-batch8-2026-12-22.md`) fixed #171 and a `RWGGeometry` MESHPATH use-after-free found en route, and verified-resolved #141, #58, #243, #120 plus triaged #144 as an input-mesh defect.
 
 Document layout: remaining/open issues first (section 1), fixed issues last (section 2, in chronological fix batches).
 
@@ -14,8 +14,9 @@ Document layout: remaining/open issues first (section 1), fixed issues last (sec
 |---|---|
 | **Open functionality gaps** | #173, #143, #44/#38 |
 | **Partially addressed in our fork** | #22, #18, #141, #236/#211/#145 (`scuff-rf` substrate half landed 2026-12-06; `scuff-ldos`/`scuff-scatter` halves still open) |
-| **Not yet tested (nontrivial / needs full repro)** | #247, #243, #208, #171, #144, #139, #130, #120, #96, #82, #64, #58, #57, #29, #24 |
-| **Fixed in our fork** | #250/#184 (GMSH MSH v4), #246 (`scuff-integrate` `.SRFlux` `DataColumn 0`), #245 (`--TransFile` in `scuff-scatter` & `scuff-ldos`), #217 (`LATTICE` in `scuff-neq` + periodic `libscuff`/`libTriInt` fixes), #231 (`scuff-rf` `--FVMesh`), #190 (`scuff-rf` port files), #237/#229/#180 (`scuff-integrate` `.SIFlux` integration), #47 (LU-factorized `HMatrix` HDF5 round trip), #234 (`scuff-rf` NULL `FILE*` on unwritable output paths), #218 (1D Ewald `EOpt` overflow for fine 1D periodic fibers), #155 (`scuff-neq` `--DSIPoints`/`--DSIMesh` dispatch + unchecked file opens), #232 (EMTPFT/MomentPFT extinction with multiple incident fields), #115 (`scuff-neq` `--PlotFlux` with `--EMTPFT`), #54 (CRLF input files), #98 (magnetic-dipole point sources in `scuff-scatter`), #117 (`SURFACE_IMPEDANCE` sheets as thermal sources in `scuff-neq`) |
+| **Not yet tested (nontrivial / needs full repro)** | #247, #208, #139, #130, #96, #82, #64, #57, #29, #24 |
+| **Triage: input-modeling defect, not a code bug** | #144 (blade-antenna zip mesh has a genuine non-manifold 3-panel edge; branch aborts with a precise diagnostic — verified 2026-12-22 on the reporter's exact files) |
+| **Fixed in our fork** | #250/#184 (GMSH MSH v4), #246 (`scuff-integrate` `.SRFlux` `DataColumn 0`), #245 (`--TransFile` in `scuff-scatter` & `scuff-ldos`), #217 (`LATTICE` in `scuff-neq` + periodic `libscuff`/`libTriInt` fixes), #231 (`scuff-rf` `--FVMesh`), #190 (`scuff-rf` port files), #237/#229/#180 (`scuff-integrate` `.SIFlux` integration), #47 (LU-factorized `HMatrix` HDF5 round trip), #234 (`scuff-rf` NULL `FILE*` on unwritable output paths), #218 (1D Ewald `EOpt` overflow for fine 1D periodic fibers), #155 (`scuff-neq` `--DSIPoints`/`--DSIMesh` dispatch + unchecked file opens), #232 (EMTPFT/MomentPFT extinction with multiple incident fields), #115 (`scuff-neq` `--PlotFlux` with `--EMTPFT`), #54 (CRLF input files), #98 (magnetic-dipole point sources in `scuff-scatter`), #117 (`SURFACE_IMPEDANCE` sheets as thermal sources in `scuff-neq`), #171 (`scuff-ldos --HalfSpace --SkipBZIntegration` NaN → exact vs image method), #141 (verified: `scuff-tmatrix` normalization matches analytic Mie), #58 (verified: `--EPFile` vs `--TransFile` consistency), #243 (verified: no NaN anymore, #218's Ewald fixes cured it), #120 (verified: conductor-potential gauge correct; residual midpoint value is physical) |
 
 ---
 
@@ -48,7 +49,7 @@ Document layout: remaining/open issues first (section 1), fixed issues last (sec
 #### #141 — Constant factor discrepancy in `scuff-tmatrix`
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/141>
 - **Summary:** User observed a constant multiplicative factor discrepancy between `scuff-tmatrix` output for a sphere (`r=1`, `eps=3`, `k=6`) and Eqs. 12(c)–(d) of `scuffSpherical.tex`.
-- **Status:** **Partially addressed / needs verification.** Our fork fixed exterior-medium impedance in `GetSphericalMoments` (`890899eb`) and `.TMatrix` frequency precision (`57c1849a`); verify whether any remaining constant factor exists for `r=1, eps=3, k=6` in vacuum. (The `TMatrixCli` CTest is a typed-CLI smoke test only and does not check this factor.)
+- **Status:** **RESOLVED (verified 2026-12-22, section 2h).** The −k/4 factor is absent: diagonal T-elements for ε=3, R=1 agree with the closed-form Mie expressions of the scuff-tmatrix manual (which reproduce the issue's analytic values digit-for-digit) to mesh-convergence accuracy at Ω=6 and Ω=2 on both gmsh sphere meshes, with errors shrinking under refinement. New CTest `TMatrixSphere` locks this in; the verification run exposed and fixed a `RWGGeometry` MESHPATH use-after-free (section 2h).
 
 #### #22 — Unit tests for PFT functionality
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/22>
@@ -70,8 +71,7 @@ Document layout: remaining/open issues first (section 1), fixed issues last (sec
 #### #243 — NaN output for E-field of an infinitely long PEC beam
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/243>
 - **Summary:** `scuff-scatter` outputs NaN for E-field of a periodic PEC beam using the `examples/SiliconBeams` unit-cell mesh, `lambda = 1 um`, `pwDirection 0 0 -1`, `pwPolarization 1 0 0`.
-- **Repro info:** Use `examples/SiliconBeams` mesh with `MATERIAL PEC`, `Omega = 2*pi`, and an `EPFile` near/on the beam.
-- **Note (2026-12-04):** The #218 fix (section 2c) repaired 1D-periodic Ewald NaNs for dielectric fibers at short wavelengths (lossy-k continuation of `GFullTwiddle1D` and the `EOpt` cap); #243 is PEC at Ω=2π and needs its own repro.
+- **Status:** **RESOLVED (verified 2026-12-22, section 2h).** Ran the reporter's *exact* inputs (their `SaihangQie/Issue` repo files) on this branch under ASan+UBSan: clean exit, all 171 rows finite, smooth |E_scat| ~ 0.1. The 1D-Ewald NaN regime was cured by the #218 fixes. New CTest `PECBeam1D` vendors their mesh and asserts finiteness + PEC PFT physics (OPFT: EMTPFT does not support LATTICE geometries by design).
 
 #### #208 — Problem with `TransFile` option in `scuff-cas3D`
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/208>
@@ -80,13 +80,13 @@ Document layout: remaining/open issues first (section 1), fixed issues last (sec
 
 #### #171 — `--HalfSpace` command doesn't work in `scuff-ldos`
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/171>
-- **Summary:** `scuff-ldos --geometry HalfSpace.scuffgeo --EPFile EPFile --OmegaFile OmegaValues.dat --HalfSpace File_Silver.txt --SkipBZIntegration` with an empty `.scuffgeo` fails / produces invalid output.
-- **Repro info:** Exact command and inputs (`EPFile`: `0 0 0.01`, empty `HalfSpace.scuffgeo`) are given in the issue.
+- **Summary:** `scuff-ldos --geometry HalfSpace.scuffgeo --EPFile EPFile --OmegaFile OmegaValues.dat --HalfSpace File_Silver.txt --SkipBZIntegration` with an empty `.scuffgeo` produced all-NaN `.DGFs` output.
+- **Status:** **FIXED (2026-12-22, section 2h).** Three bugs in the polar-branch integrand: uninitialized `q2` (NaN source), a missing `k0` Jacobian factor of the u-substitution, and a wrong `J1(qρ)/qρ → 0` on-axis limit; PEC now matches the exact image method to 1.6e-6, lossy matches the quasi-static image limit. New CTest `ScuffLDOSHalfSpace`.
 
 #### #144 — `scuff-rf` fails on multi-material junction (`blade_antenna.zip`)
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/144>
 - **Summary:** `scuff-rf` errors out on a blade antenna geometry with a multi-material junction.
-- **Repro info:** `blade_antenna.zip` is attached to the issue (`scuff-rf < blade_antenna.args`).
+- **Status:** **TRIAGED as input-mesh defect (2026-12-22, section 2h).** The attached mesh (and its gmsh-2.12 regeneration from the shipped `.geo`) contains a genuine non-manifold edge (two coplanar ground-plane panels + the vertical port-patch panel all sharing the port base segment: `Line{15} In Surface{11}` without cutting a ground slot). This branch's mesh reader aborts with a precise panel-level topology diagnostic (upstream silently proceeded to a confusing error). The correct model needs a slot in the ground plane; not a code defect.
 
 #### #139 — Floating-point exceptions / NaNs in multi-material junction simulation
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/139>
@@ -101,7 +101,7 @@ Document layout: remaining/open issues first (section 1), fixed issues last (sec
 #### #120 — `scuff-static` returns shifted potentials for parallel-plate capacitor
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/120>
 - **Summary:** Two 1×1 plates 1 unit apart at 0 V and 1 V yield ~1.00 V, ~2.02 V, and ~1.43 V at midpoint instead of 0 V, 1 V, 0.5 V.
-- **Repro info:** Complete repro repo linked in issue: `https://github.com/winger/scuff-em-parallel-plates`.
+- **Status:** **RESOLVED (verified 2026-12-22, section 2h).** On the reporter's exact repro (rebuild with gmsh `-clscale 0.1`/`0.02`): the 0 V plate reads ≈9e-5 and the 1 V plate ≈1.00–1.02 — the reported constant ~+1.0 offset is gone. The midpoint ≈0.43 (the reporter's 1.43 minus the offset) is physical, not a defect: two finite isolated plates against a V→0 far field carry net charge, which breaks the naive `V(y)=1-V(-y)` mirror symmetry (that transform inverts the far-field reference). New CTest `ScuffStaticPlates`.
 
 #### #96 — Multi-material junctions give wrong results in `scuff-neq`
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/96>
@@ -121,7 +121,7 @@ Document layout: remaining/open issues first (section 1), fixed issues last (sec
 #### #58 — `--EPFile` and `.trans` file inconsistency in `scuff-neq`
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/58>
 - **Summary:** Spatially-resolved flux (`--EPFile`) in `scuff-neq` gives different results when object displacement is specified via `.trans` file vs directly in `.scuffgeo` (possibly related to #245).
-- **Repro info:** Compare `scuff-neq --EPFile` with displacement in `.scuffgeo` vs `--TransFile`.
+- **Status:** **RESOLVED (verified 2026-12-22, section 2h).** Upstream's 1c3310a untransform-in-region-test is present on this branch; an end-to-end check (SIFlux all columns, SRFlux 64-point maps, cross-flux reciprocity — TransFile vs direct placement, identical to noise floor) passes. New CTest `ScuffNEQEPTrans`.
 
 #### #57 — Dyadic Green's function for half-space geometry (`G_zz` discrepancy at small `z`)
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/57>
@@ -334,3 +334,37 @@ Document layout: remaining/open issues first (section 1), fixed issues last (sec
 - **Implementation history:** the issue was solved independently on the two development machines on 2026-12-21 (`oc` on belgrad: sections of the triage file plus four commits; `oc-brute` on brute: the `scuff-neq-impedance-sheets-2026-12-21.md` note plus six commits) and merged 2026-12-22 with brute's implementation as the base — same FDT core, broader validated coverage — and the belgrad-only fixes ported on top. The merged record below supersedes both per-machine descriptions; per-component merge rationale in the merge commit `e84ca4aa`.
 - **Fixes (2026-12-21/22):** sheets are now admitted as sources; the bare dressed-Rytov block is the symmetrized surface-impedance BEM contribution `sym(-Zeta*<b_a|b_b>) = -Re(Zeta)*O` (FDT dissipative kernel), dressed and traced identically to the dielectric path. En route: the dressed-Rytov branch of `GetKNBilinears` ignored its `IsPEC` flags and mis-indexed the (nonexistent) magnetic slots of every PEC-family surface (silently corrupting FSC-mode EMT/DSI/SRFlux bilinears on any geometry with PEC surfaces); the DSI/SRFlux paths' blanket "not implemented for PEC bodies" abort was lifted with correct flag passing; scuff-neq's `UndoSCUFFMatrixTransformation` became surface-type aware (the fixed 2-slot stride corrupted matrices containing PEC blocks); `GetOPFT` evaluates `Zeta` per edge pair at the shared-panel centroid (fixing the documented spatially-varying FIXME) and its Ohmic sheet term is gated to driven mode (in FSC mode it double-counts the bare-noise self-dissipation; sheet destinations report 0 there with a warning, and EMT/DSI are the supported methods); LATTICE+sheet geometries are still rejected by `scuff-neq`, though no longer for the originally diagnosed reason: `AddSurfaceZetaContributionToBEMMatrix` bailed out on the non-null but all-zero `Displacement` pointer the periodic path passes for the innermost unit cell, silently degrading periodic sheets to PEC in their BEM self-blocks (the "periodic assembly drops the sheet term / needs a Bloch sum" reading was this bug; the overlap term is cell-local and needs no summing). Belgrad's fix stamps the term exactly once on the home cell — deterministic periodic sheet scattering now works; the scuff-neq rejection stays because sheet fluctuation fluxes at LDim>0 are unvalidated and `--EMTPFT` does not support periodic geometries at all. Also from belgrad: the `.byRegion` accumulation skipped the nonexistent interior region of one-region source surfaces (`nsr2 != 0` misattributed sheet emission to the environment row; now `> 0`), and the deterministic-limit / lossless-reactive / Kirchhoff test cases (`TestScuffNEQSheets.py`, its method-rejection check re-targeted to the merged policy). Full design/derivation and verification in `scuff-neq-impedance-sheets-2026-12-21.md` (incl. the 2026-12-22 merge addendum).
 - **Verification:** new CTest `tests/TestScuffNEQImpedance.py` (`ScuffNEQImpedance`): reciprocity/symmetry/`PScat==-PAbs` identities, lossless-sheet exactly-zero emission, plain-PEC inertness, absolute two-sheet flux vs the analytic Polder–van Hove two-channel evanescent integral (20% tol), DSI-vs-EMT cross-flux agreement (2.5e-5 relative at d=4), OPFT NEQ gating, driven EMT=OPFT equality, SRFlux mirror identities, LATTICE rejection, `--PlotFlux` outputs. DSI with sheets is validated where the destination bounding sphere excludes the other bodies; at near-field sheet+body spacings the sphere validity, not the sheet machinery, limits the DSI columns (documented in the session note's follow-ups; the ScuffNEQSheets check compares only sphere-valid rows). New CTest `tests/TestScuffNEQSheets.py` (`ScuffNEQSheets`, from belgrad): sheet+lossy-body EMT reciprocity and `PRad=-PAbs`, two-sheet force antisymmetry, lossless-sheet exact-zero rows plus deterministic scattering distinct from a PEC plate (the impedance term is provably active), `Zeta=1e-6` PEC-limit emission vanishing and PEC-plate scattering agreement, merged method-scope behavior (DSI vs EMT magnitude, SRFlux output, OPFT gating warning + zero sheet rows). New `Geometry` unit tests `TestImpedanceSheetRytov` (sheet block builder + DR bilinear slot indexing) and `TestImpedanceSheetPeriodicBlock` (home-cell stamp = `GetSurfaceZetaBEMBlock` exactly once in the 1D-periodic assembly). Per-machine pre-merge runs: full CTest green on both `build/` trees (23/23 each), belgrad ASan+UBSan 22/23 (the lone red = `Mie` ctest budget on the 6-core box, documented in `local/belgrad/`), brute sanitized-tree matrix and clang-tidy 18/23 ratchet clean (see the session note). Merged tree, belgrad 2026-12-22: native `build/` CTest **24/24** (first run flagged a row-selection bug in the adapted `ScuffNEQSheets`, fixed and re-verified green). ASan `build-asan`: unit set with `detect_leaks=1` 5/5 green - this required fixing a pre-existing **`FIPPICache` insert race** (loser's `QIFIPPIData` stranded on concurrent same-key misses; intermittent leak in every multithreaded assembly, first exposed here because the merged unit binary contains the first successful periodic assembly under the leak gate); app set with `detect_leaks=0` 16/18 in-budget green, the two long NEQ tests passing standalone (ScuffNEQDSI 8 min, ScuffNEQImpedance 50.5 min - ctest budget raised to 4200 s). clang-tidy-22 changed-lines ratchet clean over the whole #117 range (with the `--gcc-install-dir=…/14` pin).
+
+### 2h. Eighth batch (2026-12-22)
+
+Full record in [`upstream-issues-batch8-2026-12-22.md`](upstream-issues-batch8-2026-12-22.md).
+- **#171 fixed** (commits `4d14043c`+`ee21b030`): three real bugs in the
+  `scuff-ldos --HalfSpace --SkipBZIntegration` polar integrand (uninitialized
+  `q2` → the NaN; missing `dq/du=k0` Jacobian factor; wrong `J1(z)/z→0`
+  on-axis Bessel limit destroying the in-plane TE tensor), plus modernization
+  of the touched file and removal of a stray `/tmp/ADGFs.log` debug block.
+  Validated against the exact `--GroundPlane` image method (≤1.6e-6 over all
+  18 DGF components + LDOS columns) and the quasi-static lossy image limit
+  (4 digits). CTest `ScuffLDOSHalfSpace`.
+- **#141 verified resolved** + new defect fixed (commits `808e3bd9`+`1f99b13c`):
+  `scuff-tmatrix` sphere diagonal entries match the analytic Mie expressions
+  to mesh-convergence accuracy; the reported −k/4 factor is absent. The
+  verification exposed a `RWGGeometry` `MESHPATH` **heap-use-after-free**
+  (`GeoFileDir` freed before the per-`MESHPATH` re-read) — fixed. CTest
+  `TMatrixSphere`.
+- **#58 verified resolved** (commit `01414c0e`): `scuff-neq --EPFile` SIFlux/
+  SRFlux agree row-for-row between `--TransFile` displacements and direct
+  `.scuffgeo` placement; reciprocity holds both routes. CTest
+  `ScuffNEQEPTrans`.
+- **#243 verified resolved**: the reporter's exact PEC-beam files produce
+  finite scattered fields (the #218 Ewald hardening cured the NaN regime).
+  CTest `PECBeam1D` (vendored mesh; OPFT PFT physics PAbs≈0, PScat>0).
+- **#120 verified resolved** (+ physics analysis of the midpoint value):
+  conductor potentials read back 0 and 1 (was offset by +1.0). CTest
+  `ScuffStaticPlates` (vendored mesh).
+- **`MutexLog` format-string double-expansion fixed** (commit `870efa0f`):
+  every ASan app run warned about a stray `%`; `MutexLog` was re-passing its
+  expanded buffer as a printf format (injection vector for `%`-carrying
+  data). Unit test `mutex log`.
+- **Tooling**: `filter-diff-to-db.py` realpath matching for symlinked
+  checkouts (commit `d0b89cc5`).
