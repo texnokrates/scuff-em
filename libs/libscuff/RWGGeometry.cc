@@ -439,9 +439,12 @@ RWGGeometry::RWGGeometry(const char *pGeoFileName, int pLogLevel)
    ErrExit("could not open %s",GeoFileName);
   if ( std::string_view(Dir) != "." )
    Log("Found file %s in directory %s",GeoFileName,Dir);
-  char *GeoFileDir=strdup(Dir);
-  AppendEnv("SCUFF_MESH_PATH",":","%s/../mshFiles",GeoFileDir);
-  free(GeoFileDir); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+  // Dir is fopenPath's reused thread-local buffer, and the MESHPATH
+  // section below is parsed later, so keep a copy alive for the whole
+  // file (the former strdup/free pair scoped to this AppendEnv call
+  // left the MESHPATH handler reading freed memory).
+  std::string GeoFileDir(Dir);
+  AppendEnv("SCUFF_MESH_PATH",":","%s/../mshFiles",GeoFileDir.c_str());
 
   /***************************************************************/
   /* read and process lines from input file one at a time        */
@@ -483,7 +486,7 @@ RWGGeometry::RWGGeometry(const char *pGeoFileName, int pLogLevel)
         if (Tokens[1][0]=='/')
          AppendEnv("SCUFF_MESH_PATH",":","%s",Tokens[1]);
         else 
-         AppendEnv("SCUFF_MESH_PATH",":","%s/%s",GeoFileDir,Tokens[1]);
+         AppendEnv("SCUFF_MESH_PATH",":","%s/%s",GeoFileDir.c_str(),Tokens[1]);
       }
      else if ( !StrCaseCmp(Tokens[0],"MATERIAL") )
       {
