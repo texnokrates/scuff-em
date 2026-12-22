@@ -868,11 +868,13 @@ RWGGeometry::~RWGGeometry()
    }
 
   /* multi-material junction records (allocated by
-     DetectMultiMaterialJunctions) */
+     DetectMultiMaterialJunctions; MMJData and its index arrays are
+     malloc/memdup families, so they must be freed, not deleted
+     -- ASan alloc-dealloc-mismatch otherwise) */
   for(int nMMJ=0; nMMJ<NumMMJs; nMMJ++)
    { free(MultiMaterialJunctions[nMMJ]->SurfaceIndices);
      free(MultiMaterialJunctions[nMMJ]->EdgeIndices);
-     delete MultiMaterialJunctions[nMMJ];
+     free(MultiMaterialJunctions[nMMJ]);
    }
   free(reinterpret_cast<void *>(MultiMaterialJunctions));
 

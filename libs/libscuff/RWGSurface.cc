@@ -481,7 +481,11 @@ char *RWGSurface::InitRWGSurface(dVec VertexCoordinates, iVec PanelVertexIndices
   /*- NumBFs, and thus the dimension of the SIE system) grows   */
   /*- accordingly.                                              */
   /*------------------------------------------------------------*/
-  if ( RWGGeometry::UseHRWGFunctions )
+  // NumHalfRWGEdges==0 (closed surface) leaves HalfRWGEdges null via
+  // mallocEC(0), which made the unconditional memcpy below a
+  // null-pointer-passed-to-nonnull UB hit under SCUFF_HALF_RWG for any
+  // geometry mixing junction shells with closed bodies.
+  if ( RWGGeometry::UseHRWGFunctions && NumHalfRWGEdges>0 )
    { Edges = (RWGEdge **)realloc(Edges, (NumEdges + NumHalfRWGEdges)*sizeof(RWGEdge *));
      memcpy(Edges + NumEdges, HalfRWGEdges, NumHalfRWGEdges * sizeof(RWGEdge *));
      for(int ne=NumEdges; ne<NumEdges + NumHalfRWGEdges; ne++)
@@ -556,8 +560,15 @@ RWGSurface::~RWGSurface()
    free(Edges[ne]);
   if (Edges) free(Edges);
 
-  for(int ne=0; ne<NumHalfRWGEdges; ne++)
-   free(HalfRWGEdges[ne]);
+  // With SCUFF_HALF_RWG, the promoted half-RWG edge objects were copied
+  // into the Edges array above, which then owns them: freeing them again
+  // here was a double-free at teardown for every junction (open-surface)
+  // geometry. Without promotion, HalfRWGEdges remains sole owner.
+  // (Lattice surfaces may additionally have defragmented/reindexed the
+  // array in AddStraddlers, where no promotion took place either.)
+  if (!(RWGGeometry::UseHRWGFunctions))
+   for(int ne=0; ne<NumHalfRWGEdges; ne++)
+    free(HalfRWGEdges[ne]);
   if (HalfRWGEdges) free(HalfRWGEdges);
 
   for(int nbc=0; nbc<NumBCs; nbc++)
