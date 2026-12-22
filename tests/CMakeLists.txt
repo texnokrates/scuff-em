@@ -374,6 +374,30 @@ if(BUILD_TESTING)
         "$<TARGET_FILE:scuff-neq>"
     )
     set_tests_properties(ScuffNEQEPTrans PROPERTIES TIMEOUT 1200)
+
+    # Regression test for the 1D-periodic PEC beam all-NaN scattered
+    # fields (upstream issue #243) on the reporter's mesh.
+    add_test(NAME PECBeam1D
+      COMMAND "${CMAKE_COMMAND}" -E env
+        "OMP_NUM_THREADS=${SCUFF_TEST_OMP_THREADS}"
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/TestPECBeam1D.py"
+        "$<TARGET_FILE:scuff-scatter>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/RoundedBeamUnitCell.msh"
+    )
+    set_tests_properties(PECBeam1D PROPERTIES TIMEOUT 600)
+
+    # Regression test for the scuff-static parallel-plate constant
+    # potential offset (upstream issue #120) on the reporter's mesh.
+    add_test(NAME ScuffStaticPlates
+      COMMAND "${CMAKE_COMMAND}" -E env
+        "OMP_NUM_THREADS=${SCUFF_TEST_OMP_THREADS}"
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/TestScuffStaticPlates.py"
+        "$<TARGET_FILE:scuff-static>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/ParallelPlates.msh"
+    )
+    set_tests_properties(ScuffStaticPlates PROPERTIES TIMEOUT 600)
   endif()
 endif()
 
