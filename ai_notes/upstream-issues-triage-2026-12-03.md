@@ -13,8 +13,8 @@ Document layout: remaining/open issues first (section 1), fixed issues last (sec
 | Status | Issues |
 |---|---|
 | **Open functionality gaps** | #173, #143, #44/#38 |
-| **Partially addressed in our fork** | #22, #18, #141, #236/#211/#145 (`scuff-rf` substrate half landed 2026-12-06; `scuff-ldos`/`scuff-scatter` halves still open) |
-| **Not yet tested (nontrivial / needs full repro)** | #247, #208, #139, #130, #96, #82, #64, #57, #29, #24 |
+| **Partially addressed in our fork** | #22, #18, #96 (MMJ teardown memory bugs fixed 2026-12-22; half-RWG flux-accounting gap open, see §2h), #236/#211/#145 (`scuff-rf` substrate half landed 2026-12-06; `scuff-ldos`/`scuff-scatter` halves still open) |
+| **Not yet tested (nontrivial / needs full repro)** | #247, #208, #139, #130, #82, #64, #57, #29, #24 |
 | **Triage: input-modeling defect, not a code bug** | #144 (blade-antenna zip mesh has a genuine non-manifold 3-panel edge; branch aborts with a precise diagnostic — verified 2026-12-22 on the reporter's exact files) |
 | **Fixed in our fork** | #250/#184 (GMSH MSH v4), #246 (`scuff-integrate` `.SRFlux` `DataColumn 0`), #245 (`--TransFile` in `scuff-scatter` & `scuff-ldos`), #217 (`LATTICE` in `scuff-neq` + periodic `libscuff`/`libTriInt` fixes), #231 (`scuff-rf` `--FVMesh`), #190 (`scuff-rf` port files), #237/#229/#180 (`scuff-integrate` `.SIFlux` integration), #47 (LU-factorized `HMatrix` HDF5 round trip), #234 (`scuff-rf` NULL `FILE*` on unwritable output paths), #218 (1D Ewald `EOpt` overflow for fine 1D periodic fibers), #155 (`scuff-neq` `--DSIPoints`/`--DSIMesh` dispatch + unchecked file opens), #232 (EMTPFT/MomentPFT extinction with multiple incident fields), #115 (`scuff-neq` `--PlotFlux` with `--EMTPFT`), #54 (CRLF input files), #98 (magnetic-dipole point sources in `scuff-scatter`), #117 (`SURFACE_IMPEDANCE` sheets as thermal sources in `scuff-neq`), #171 (`scuff-ldos --HalfSpace --SkipBZIntegration` NaN → exact vs image method), #141 (verified: `scuff-tmatrix` normalization matches analytic Mie), #58 (verified: `--EPFile` vs `--TransFile` consistency), #243 (verified: no NaN anymore, #218's Ewald fixes cured it), #120 (verified: conductor-potential gauge correct; residual midpoint value is physical) |
 
@@ -106,7 +106,7 @@ Document layout: remaining/open issues first (section 1), fixed issues last (sec
 #### #96 — Multi-material junctions give wrong results in `scuff-neq`
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/96>
 - **Summary:** Heat transfer between an Au-Si multi-material junction slab and an Au slab breaks expected symmetry (`41 != 42`).
-- **Repro info:** Construct symmetric multi-material slab geometry in `scuff-neq` and compare symmetric flux pairs.
+- **Status:** **PARTIALLY ADDRESSED (2026-12-22, section 2h).** Reproduced the junction scenario on a canonical `SCUFF_HALF_RWG` MMJ model and fixed three real teardown bugs (null-pointer memcpy for closed surfaces in the half-RWG promotion; promoted-edge double-free in `~RWGSurface`; `malloc`/`delete` mismatch on `MMJData` in `~RWGGeometry`). The pipeline now runs sanitizer-clean and detects the junctions. The flux-asymmetry core remains open: two-body EMTPFT reciprocity is violated ~0.22 relative for half-RWG surfaces (non-junction control: 7e-7) — the per-surface bilinear/DR indexing is not half-RWG-aware. CTest `ScuffNEQMMJ` guards the clean run + junction count with a bounded-asymmetry ceiling; lifting it is the documented follow-up.
 
 #### #82 — Numerical instability in quasistatic (low-frequency) calculations
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/82>

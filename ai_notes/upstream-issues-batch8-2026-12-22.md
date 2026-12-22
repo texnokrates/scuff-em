@@ -171,6 +171,71 @@ inside the lock, which `Log()`'s own path did anyway). New unit test
 ASan warning no longer appears in scuff-static runs and all outputs
 are byte-identical.
 
+## #96 — multi-material junctions in `scuff-neq` — TWO real bugs fixed in the half-RWG path
+
+Attempted the canonical MMJ model (per `doc/docs/reference/Geometries.md`
+section 2: two open half-shells + shared interface face + a closed
+counterpart slab, `SCUFF_HALF_RWG=1`). Two sanitizer-visible defects
+surfaced; both fixed:
+
+1. **Null-pointer `memcpy` in `RWGSurface::InitRWGSurface`** — for any
+   fully closed surface, `InitEdgeList`'s `mallocEC(NumTotalEdges -
+   NumEdges == 0)` returns `nullptr` for `HalfRWGEdges`, and the
+   `SCUFF_HALF_RWG` promotion block unconditionally ran
+   `memcpy(Edges+NumEdges, HalfRWGEdges, 0)` → UBSan
+   "null pointer passed as argument 2 ... declared to never be null"
+   for every geometry mixing junction shells with closed bodies
+   (i.e. essentially every MMJ model of the #96 type). Fixed by
+   guarding the promotion block on `NumHalfRWGEdges > 0`.
+2. **Double-free at teardown** — the promotion *copies* the half-RWG
+   edge pointers into the `Edges` array (bumping `NumEdges`) while
+   `~RWGSurface` then freed both `Edges[0..NumEdges)` and
+   `HalfRWGEdges[0..NumHalfRWGEdges)`: every promoted edge was freed
+   twice at exit (ASan `attempting double-free`), for any non-periodic
+   `SCUFF_HALF_RWG` run regardless of MMJs. Fixed by making the
+   promotion a move: with `UseHRWGFunctions` the `Edges` array owns
+   the promoted objects and the destructor skips the `HalfRWGEdges`
+   element loop (the array itself is still freed).
+3. **`malloc`/`delete` mismatch on MMJ records** —
+   `DetectMultiMaterialJunctions` allocates `MMJData` via `mallocEC`
+   (POD struct) but `~RWGGeometry` released it with `delete` →
+   ASan `alloc-dealloc-mismatch` at teardown for every geometry with
+   detected junctions. Fixed to `free`.
+
+Notes on scope:
+- `UseHRWGFunctions` is opt-in via `SCUFF_HALF_RWG`; all ctest
+  applications except the new `ScuffNEQMMJ` run with it off, so the
+  fixed paths were dead in the existing suite — which is why these
+  survived until now.
+- The straddler machinery (`AddStraddlers`) assumes it owns
+  `HalfRWGEdges` (it defragments/replaces the array and re-appends
+  paired edges into `Edges`/`NewEdges`); combining LATTICE with
+  `SCUFF_HALF_RWG` remains conceptually tangled (indices and EI
+  overwrite order). The destructor guard is safe for that case too
+  (possible leak, no double-free), but periodic+HRWG is not a tested
+  combination.
+- Verification (`build-full` ASan+UBSan, GRID=1 model, 4 junction
+  lines): the full HRWG pipeline (assembly → dressed-Rytov → EMTPFT,
+  four source cycles) now completes with zero sanitizer findings
+  (before: three teardown bugs above); all 16 `SIFlux` rows finite.
+  New CTest `ScuffNEQMMJ`.
+- **OPEN remnant (the numerical core of #96):** two-body reciprocity
+  of the EMTPFT spectral PAbs densities is violated by ~2.2e-1
+  relative between the junction slab (S1∪S2∪S3) and the facing slab
+  S4 (ΣᵢP(i→4)=1.19e-4 vs ΣᵢP(4→i)=9.25e-5), whereas an equivalent
+  non-junction two-closed-box control geometry satisfies it to 7e-7.
+  The half-RWG promoted basis functions are not consistently
+  accounted in the per-surface edge/KN slot layout and bilinear/DR
+  indexing (the same machinery the #117 PEC-slot fix addressed for
+  IsPEC surfaces; promoted edges behave as a third case: one K-slot
+  per edge like PEC, but on dielectric-material surfaces). The test
+  asserts bounded asymmetry (<0.4) as a regression ceiling and
+  records the measured value; lifting it to the non-junction
+  precision requires half-RWG-aware flux bookkeeping — follow-up.
+- The reporter's exact 2016 geometry/OPFT NaN is not reproducible
+  from the issue files (geometry not attached); the OPFT/DSI
+  machinery has since been reworked wholesale (#217/#245/#117).
+
 ## Tooling finding — `filter-diff-to-db.py` vs symlinked home
 
 On this machine the repo is reached via `/u/46 → /m/home/home4/46`,
