@@ -337,6 +337,18 @@ if(BUILD_TESTING)
         "$<TARGET_FILE:scuff-static>"
     )
     set_tests_properties(ScuffStatic PROPERTIES TIMEOUT 300)
+
+    # Regression test for scuff-ldos --HalfSpace --SkipBZIntegration:
+    # PEC half-space DGFs vs the exact image method, lossy half-space
+    # vs the quasi-static image limit (upstream issue #171).
+    add_test(NAME ScuffLDOSHalfSpace
+      COMMAND "${CMAKE_COMMAND}" -E env
+        "OMP_NUM_THREADS=${SCUFF_TEST_OMP_THREADS}"
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/TestScuffLDOSHalfSpace.py"
+        "$<TARGET_FILE:scuff-ldos>"
+    )
+    set_tests_properties(ScuffLDOSHalfSpace PROPERTIES TIMEOUT 300)
   endif()
 endif()
 
