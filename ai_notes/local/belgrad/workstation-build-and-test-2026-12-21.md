@@ -39,6 +39,16 @@ details of that session live in the top-level
   -ASan verification either run TestMie.sh directly or accept `Mie`
   as the known budget casualty (it passes in `build/` in-budget).
 
+- ASan suite runs must follow the split convention (see
+  `ai_notes/build-and-repo-architecture-2026-12-02.md`): unit set with
+  `ASAN_OPTIONS=detect_leaks=1:halt_on_error=1`, app tests with
+  `detect_leaks=0` - the app geometries leak at exit by design, so a
+  default (leak-checking on) full-suite run produces ~16 spurious
+  failures on this box. Measured ASan wall times here (OMP=2):
+  ScuffNEQDSI ~480 s standalone (its 900 s property is exceeded only
+  under concurrent in-suite load), ScuffNEQImpedance ~3029 s standalone
+  (ctest property raised to 4200 s accordingly), and the whole native
+  24-test suite runs in ~12 min at -j 2.
 - After editing `tests/CMakeLists.txt`, remember that each tree only
   registers new tests when its CMake configuration is re-run
   (`cmake --build <tree>` is enough) — otherwise a new test is silently
