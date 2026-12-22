@@ -499,11 +499,16 @@ static pthread_mutex_t LogMutex = PTHREAD_MUTEX_INITIALIZER;
 void MutexLog(const char *format, ... )
 { COMPLETE_VARARGS(format,buffer);
 
-#ifdef USE_PTHREAD 
+#ifdef USE_PTHREAD
   pthread_mutex_lock(&LogMutex);
 #endif
-  Log(buffer);
-#ifdef USE_PTHREAD 
+  // DoLog, not Log: buffer is already expanded, and re-passing it as a
+  // printf format would reinterpret any literal '%' it contains (from
+  // %% escapes or from user data such as file names and tags) -- at
+  // best garbage output and an ASan interceptor warning, worst a
+  // format-string injection via %n/%s.
+  DoLog(false,true,buffer);
+#ifdef USE_PTHREAD
   pthread_mutex_unlock(&LogMutex);
 #endif
 }

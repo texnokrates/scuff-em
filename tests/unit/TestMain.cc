@@ -189,6 +189,40 @@ void TestTokenize()
   CHECK_STRING(CRLFVec[0], "ENDEXCITATION");
 }
 
+void TestMutexLog()
+{
+  /* MutexLog expands its format+args into a buffer and must then write
+     that buffer verbatim. Re-passing it through Log() (which does its
+     own vararg expansion) would treat a literal '%' produced by the
+     first expansion -- e.g. from a %% escape -- as a format specifier,
+     which both corrupts the message and constitutes a format-string
+     injection when the data carries '%'. Regression guard for the
+     'unexpected format specifier' ASan warning seen in every app. */
+  const std::filesystem::path LogDir =
+      std::filesystem::temp_directory_path() / "scuff-mutex-log-test";
+  std::error_code EC;
+  std::filesystem::remove_all(LogDir, EC);
+  std::filesystem::create_directories(LogDir, EC);
+  CHECK(!EC);
+  const std::filesystem::path LogPath = LogDir / "mlog.log";
+
+  SetLogFileName("%s", LogPath.c_str());
+
+  // "50 %% " expands to "50 % "; the second expansion in the old code
+  // would try to interpret the trailing "% " as a conversion.
+  MutexLog("ratio %i%% done", 50);
+
+  std::ifstream In(LogPath);
+  std::string Contents((std::istreambuf_iterator<char>(In)),
+                       std::istreambuf_iterator<char>());
+  CHECK(Contents.find("ratio 50% done") != std::string::npos);
+  // A stray reinterpretation would have appended/inserted garbage or
+  // dropped the percent; ensure the exact substring with no doubled %.
+  CHECK(Contents.find("%%") == std::string::npos);
+
+  std::filesystem::remove_all(LogDir, EC);
+}
+
 void TestHMatrixSort()
 {
   /* Rows with identical sort keys (here: both columns equal) previously
@@ -631,6 +665,7 @@ int main()
     {"complex parsing", TestComplexParsing},
     {"complex formatting", TestComplexFormatting},
     {"tokenize", TestTokenize},
+    {"mutex log", TestMutexLog},
     {"hmatrix sort", TestHMatrixSort},
     {"hmatrix text IO", TestHMatrixTextIO},
     {"hmatrix SVD and workspaces", TestHMatrixSVDAndWorkspaces},
