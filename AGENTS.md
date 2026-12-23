@@ -78,4 +78,4 @@ git diff -U0 origin/mmn_master...HEAD -- libs/ applications/ tests/ \
   - Every `NOLINT(...)` comment must list explicit check names and a brief rationale.
 - **Copyright headers:** in new files, use `Copyright (C) <year> M. Nečada` (or omit the copyright line). Never copy Homer Reid's `2005-2011` copyright line into newly created files.
 - **Build-target hygiene:** verify that every modified or newly added source file is actually compiled by a CMake target, and rebuild `build-dev/` after library API changes. `applications/scuff-cas2D/` is dormant/unbuilt — leave it alone unless explicitly asked to revive it.
-- **Commits:** small, focused commits in `[area] summary` style (e.g. `[libscuff] ...`, `[cmake] ...`, `[ai_notes] ...`). Commit or push only when requested.
+- **Commits:** small, focused commits in `[area] summary` style (e.g. `[libscuff] ...`, `[cmake] ...`, `[ai_notes] ...`). **Commit automatically:** once a unit of work is complete and verified (build/tests/lint green), commit it locally during the same session without asking for pre-approval; split unrelated concerns into separate commits. Never push — pushing happens only on an explicit request.
