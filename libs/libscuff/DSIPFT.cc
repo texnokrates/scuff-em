@@ -586,7 +586,9 @@ void GetDSIPFT(RWGGeometry *G, cdouble Omega, double *kBloch,
                             "%s(%s)",PFTNames[nq],z2s(Omega));
 
      free(ByPanel[0]); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
-     free(ByPanel);    // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+     // reinterpret_cast: clang-18's bugprone-multi-level-implicit-pointer-conversion
+     // also fires through an explicit static_cast<void *> (ai_notes/clang-tidy-ci-fix-2026-11-08.md)
+     free(reinterpret_cast<void *>(ByPanel)); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
    };
 
 }

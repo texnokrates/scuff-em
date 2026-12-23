@@ -354,9 +354,14 @@ void RWGGeometry::GetRFMatrix(cdouble Omega, double *kBloch0,
   /*--------------------------------------------------------------*/
   /*--------------------------------------------------------------*/
   /*--------------------------------------------------------------*/
+  /* RegionGBAs owns the per-region accelerators (created on the gsl::owner
+     channel); the vector subscript carries no visible owner sugar for
+     clang-22's owning-memory check, so the transfer is annotated in place.
+     Precedent: RWGSurface destructor blocks, same treatment; see
+     ai_notes/clang-tidy-ci-fix-2026-11-08.md. */
   for(int nr=0; nr<NumRegions; nr++)
    if (RegionGBAs[nr])
-    DestroyGBarAccelerator(RegionGBAs[nr]);
+    DestroyGBarAccelerator(RegionGBAs[nr]); // NOLINT(cppcoreguidelines-owning-memory) -- owner handoff through a vector subscript
 }
 
 /***************************************************************/

@@ -208,12 +208,13 @@ int main(int argc, char *argv[])
   /***************************************************************/
   setenv("SCUFF_LOGLEVEL", "NONE", 1); // keep the CR diagnostics readable
   std::printf("--- CROctahedron (CONST_EPS_4+1i), Omega0=(1.0,-0.2) ---\n");
-  { RWGGeometry *G=new RWGGeometry("CROctahedron.scuffgeo");
+  { gsl::owner<RWGGeometry *> G=new RWGGeometry("CROctahedron.scuffgeo");
     cdouble Omega0(1.0, -0.2);
     std::printf("matrix %ix%i, norm at Omega0: %g\n",
                 G->TotalBFs, G->TotalBFs, AssembleNorm(G, Omega0));
-    for(double Delta=1.0e-4; Delta>=1.0e-6; Delta/=10.0)
-     { double RelViol=CheckCR(G, Omega0, Delta, "CROctahedron");
+    for(int DeltaExp=-4; DeltaExp>=-6; DeltaExp--) // int counter: clang-22 bugprone-float-loop-counter
+     { double Delta=std::pow(10.0, DeltaExp);
+       double RelViol=CheckCR(G, Omega0, Delta, "CROctahedron");
        CHECK( RelViol < PASS_THRESHOLD );
      };
     delete G;
@@ -224,7 +225,7 @@ int main(int argc, char *argv[])
   /* Omega0 -> exercises the flipped csqrt2 branch                */
   /***************************************************************/
   std::printf("--- CRDrudeSphere (DRUDE_TEST), Omega0=(1.0,-0.2) ---\n");
-  { RWGGeometry *G=new RWGGeometry("CRDrudeSphere.scuffgeo");
+  { gsl::owner<RWGGeometry *> G=new RWGGeometry("CRDrudeSphere.scuffgeo");
     cdouble Omega0(1.0, -0.2);
     cdouble Eps=G->RegionMPs[1]->GetEps(Omega0);
     std::printf("eps(Omega0) = %s; region k flip: csqrt2(eps)=%s vs principal=%s\n",

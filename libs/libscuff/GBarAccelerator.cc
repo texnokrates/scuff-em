@@ -531,7 +531,7 @@ GBarAccelerator *CreateGBarAccelerator(HMatrix *LBasis,
                  ? static_cast<int>(std::ceil( Ly / DeltaY )) : 2;
       if (ny<2) ny=2;
 
-      int nRho;
+      int nRho=0; // initialized for the check below; set in both branches
       if (RhoMax<=RhoMin)
        { RhoMax = RhoMin + ( (std::isfinite(MinDelta[0]) && MinDelta[0] > 0.0)
                              ? MinDelta[0] : 0.1*Lx );

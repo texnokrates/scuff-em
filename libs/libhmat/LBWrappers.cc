@@ -965,7 +965,7 @@ double HMatrix::GetRCond(double ANorm, bool UseInfinityNorm)
                      + static_cast<size_t>(2 * NR) * sizeof(double));
 
      cdouble *zwork = reinterpret_cast<cdouble *>(work.data());
-     double *rwork  = reinterpret_cast<double *>(zwork + 2 * NR);
+     double *rwork  = reinterpret_cast<double *>(zwork + static_cast<ptrdiff_t>(2) * NR);
      int info = 0;
      zgecon_(Norm, &NR, ZM, &NR, &ANorm, &RCond, zwork, rwork, &info);
 

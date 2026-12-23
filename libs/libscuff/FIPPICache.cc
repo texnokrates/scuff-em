@@ -165,7 +165,7 @@ QIFIPPIData *FIPPICache::GetQIFIPPIData(double **OVa, double **OVb, int ncv)
     std::pair<FIPPIKeyValueMap::iterator,bool> Res
      = Table.insert( FIPPIKeyValuePair(K, QIFD) );
     if ( !Res.second )
-     { free(QIFD); // NOLINT(cppcoreguidelines-no-malloc) -- Table stores raw pointers
+     { free(QIFD); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory) -- Table stores raw pointers; ownership returns to the allocator
        QIFD = Res.first->second;
      }
   }

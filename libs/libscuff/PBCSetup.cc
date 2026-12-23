@@ -255,8 +255,10 @@ void RWGSurface::AddStraddlers(HMatrix *LBasis,
    InitRWGPanel(Panels[np], Vertices);
 
   free(NewVertices);                         // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
-  free(static_cast<void *>(NewEdges));       // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
-  free(static_cast<void *>(NewPanels));      // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+  // reinterpret_cast: clang-18's bugprone-multi-level-implicit-pointer-conversion
+  // also fires through an explicit static_cast<void *> (ai_notes/clang-tidy-ci-fix-2026-11-08.md)
+  free(reinterpret_cast<void *>(NewEdges));  // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+  free(reinterpret_cast<void *>(NewPanels)); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
 
   /*--------------------------------------------------------------*/
   /*- defragment the HalfRWGEdges array --------------------------*/
