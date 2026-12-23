@@ -153,6 +153,28 @@ Fix (`libs/libIncField/PointSource.cc`):
 Test: new `point source self-field` unit test (`tests/unit/TestMain.cc`)
 pinning the mpmath table + self-limit for both dipole types.
 
+## #247 — machine-dependent `.pol` results — INVESTIGATED: no code nondeterminism (guard added)
+
+Issue: identical `scuff-static` binary + identical inputs allegedly give
+differing `.pol` values on two Xeon machines (7.8 % diagonal, sign-flipped
+off-diagonal — far beyond floating-point noise). No repro files attached;
+issue never received an upstream reply.
+Probe on this branch (`scratch/issue247/probe247.sh`): 10 runs of
+`--polfile` at OMP_NUM_THREADS=1,2,4,8,16 → data rows bit-identical;
+valgrind `-q --track-origins=yes` → zero findings.
+`WritePolarizabilities` is structurally deterministic (sequential
+3-direction loop, all slots written, caller-allocated matrices).
+Conclusion candidates for the reporter: (i) the `.pol` header line carries
+hostname + timestamp -- raw `diff`/`cmp` of two runs always differ even on
+one machine; (ii) `.msh` files regenerated per machine (gmsh version/order
+drift) -- off-diagonal ~1e-3*diagonal signatures fit a slightly asymmetric
+mesh far better than any FP path; (iii) BLAS/LAPACK/libm environment
+(glibc IFunc vectorized transcendentals differ per CPU microarchitecture)
+-- real, but 1e-16-level, only relevant through a catastrophically
+ill-conditioned system. Commit `34d967a9` locks thread-invariance + PEC
+octahedron isotropy (alpha=3.946676 um^3, off-diagonals ~0) as `ScuffStatic`
+CTest part 3.
+
 ## Machine finding — LSan unusable on `malakiitti` (yama ptrace_scope=2)
 
 A first unguarded full ASan CTest run reported 30/30 "failures" whose
