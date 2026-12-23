@@ -30,6 +30,19 @@ machine-independent `ai_notes/build-and-repo-architecture-2026-12-02.md`.
 | `build-min/` | ASan+UBSan, all optionals OFF | sanitizer portability |
 | `build-clang-pthreads/` | clang + Pthreads backend | backend validation |
 
+## OpenBLAS dev symlink vanished (2026-12-23, post-reboot)
+
+`/usr/lib/x86_64-linux-gnu/libopenblas.so` (the *dev* symlink) no longer
+exists on this machine after the 2026-12-23 reboot; only the runtime
+`libopenblas.so.0` remains. `build-min` had cached the dev path, so its
+relink failed with `No rule to make target libopenblas.so` while the old
+library silently stayed in place (making a suite run report already-fixed
+bugs). Remedy applied: rewrite `BLAS_openblas_LIBRARY`,
+`LAPACK_openblas_LIBRARY`, and the two `FIND_PACKAGE_MESSAGE_DETAILS_*`
+cache entries in `build-min/CMakeCache.txt` to the `.so.0` path and
+rebuild. Watch for the same breakage in `build-full/` and `build/` if
+they were configured against the dev symlink.
+
 ## LSan is currently disabled machine-wide (2026-12-23)
 
 `/proc/sys/kernel/yama/ptrace_scope` reads `2` on this machine as of

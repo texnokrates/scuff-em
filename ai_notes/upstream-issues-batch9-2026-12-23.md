@@ -233,13 +233,20 @@ workstations. Recorded in `local/malakiitti/`.
 
 ## Verification
 
-- `build/` (plain RelWithDebInfo): full CTest 30/30 green
+- `build/` (plain RelWithDebInfo): full CTest 30/30 green twice
+  (logs `build/ctestlogs/ctest_build3*`-era run and final `build5.log`,
+  the latter including the #57 warning code, Geometry empty-lattice
+  test, ScuffStatic part 3, and ScuffLDOSHalfSpace part 4)
   (incl. `Mie` reference data = FIBBI/EMTPFT numerical gate over the
   TaylorDuffy filter change and the PointSource reformulation).
 - `build-full/` (ASan+UBSan, `detect_leaks=0` per above): full CTest
-  **30/30 green** (`build/ctestlogs/asan6.log`).
+  **30/30 green** twice (`asan6.log` pre-#57 work; `asan8.log` final,
+  incl. ScuffLDOSHalfSpace part 4 in-budget under ASan).
 - `build-min/` (ASan+UBSan, `detect_leaks=0`): full CTest **30/30
-  green** (`build/ctestlogs/min1.log`).
+  green** twice (`min1.log`, `min4.log` final). NOTE: an intermediate
+  min3 run showed one stale failure only because `build-min` had failed
+  to relink (the machine lost `/usr/lib/.../libopenblas.so` after its
+  reboot; cache patched to `libopenblas.so.0`, see the local note).
 - Leak checking (`detect_leaks=1`) impossible machine-wide during this
   batch (ptrace_scope=2 after the mid-run machine reset; it was
   permissive during batch 8); remains gated by CI. Unit binaries were
