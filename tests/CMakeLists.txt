@@ -348,7 +348,7 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/TestScuffLDOSHalfSpace.py"
         "$<TARGET_FILE:scuff-ldos>"
     )
-    set_tests_properties(ScuffLDOSHalfSpace PROPERTIES TIMEOUT 300)
+    set_tests_properties(ScuffLDOSHalfSpace PROPERTIES TIMEOUT 900)
 
     # Regression test for scuff-tmatrix normalization: sphere diagonal
     # T-matrix entries vs analytic Mie coefficients (upstream issue #141),

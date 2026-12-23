@@ -154,7 +154,64 @@ def main():
                   "non-finite numbers in issue-shape output")
         print("part 3 ok: empty-geometry issue reproduction produces finite output")
 
-    print("PASSED: scuff-ldos --HalfSpace regression tests (upstream issue #171)")
+        # ---- part 4 (upstream issues #57 / #171-BZ-half): validate the
+        # BZ-integrated --HalfSpace route against the exact image method.
+        # Historically this route silently TRUNCATED its reciprocal-lattice
+        # shell sum at the --MaxEvals-derived cell budget (default 10000 ->
+        # real parts of the DGF tens of percent low at small z, matching
+        # #57's small-z-only disagreement). Batch 9 added the exhaustion
+        # warning; with an adequate budget the route must reproduce the
+        # image result. A=20 um, z=0.1 um, Omega=2: the evanescent tail
+        # needs |q| <~ 1/(2z) = 5 1/um ~ 16 shells.
+        with open(os.path.join(tmp, "lat20.scuffgeo"), "w") as f:
+            f.write("LATTICE\n  VECTOR 20 0 0\n  VECTOR 0 20 0\nENDLATTICE\n"
+                    "REGION Vacuum MATERIAL VACUUM\n")
+        with open(os.path.join(tmp, "EPz1"), "w") as f:
+            f.write("0.0 0.0 0.100\n")
+        with open(os.path.join(tmp, "Om2"), "w") as f:
+            f.write("2.0\n")
+        p = run(scuff_ldos, ["--geometry", "lat20.scuffgeo",
+                             "--HalfSpace", "PEC",
+                             "--EPFile", "EPz1", "--OmegaFile", "Om2",
+                             "--FileBase", "bz",
+                             "--BZIOrder", "11", "--MaxEvals", "260000",
+                             "--RelTol", "1e-7", "--AbsTol", "1e-11"], tmp)
+        check(p.returncode == 0, f"scuff-ldos BZ route failed: {p.stderr[-400:]}")
+
+        def load_mixed(path):
+            rows = []
+            with open(path) as f:
+                for line in f:
+                    line = line.strip()
+                    if not line or line.startswith("#"):
+                        continue
+                    parts = line.split()
+                    if "DEFAULT" in parts:
+                        parts = [x for x in parts if x != "DEFAULT"]
+                    try:
+                        rows.append([float(x) for x in parts])
+                    except ValueError:
+                        continue        # header variants etc.
+            return rows
+
+        # (the BZ-integrated route writes its DGF columns into the .LDOS file)
+        bz = load_mixed(os.path.join(tmp, "bz.PEC.LDOS"))
+        check(len(bz) == 1, f"unexpected BZ row count {len(bz)}")
+        row = bz[0]
+        check(abs(row[2] - 0.100) < 1e-12 and abs(row[3] - 2.0) < 1e-12,
+              f"unexpected BZ row layout: {row[:6]}")
+        im_row = next(r for r in im
+                      if abs(r[2] - 0.100) < 1e-12 and abs(r[3] - 2.0) < 1e-12)
+        check(abs(row[5] - im_row[5]) <= 3e-3*abs(im_row[5]),
+              f"BZ LDOS_e {row[5]} vs image {im_row[5]}")
+        for gi, name in ((7, "GE_xx"), (23, "GE_zz"), (41, "GM_zz")):
+            got = complex(row[gi], row[gi+1])
+            want = complex(im_row[gi], im_row[gi+1])
+            check(abs(got - want) <= 3e-3*abs(want),
+                  f"BZ {name}: {got} vs image {want}")
+        print("part 4 ok: BZ-integrated --HalfSpace route matches exact image method")
+
+    print("PASSED: scuff-ldos --HalfSpace regression tests (upstream issues #171, #57)")
     return 0
 
 
