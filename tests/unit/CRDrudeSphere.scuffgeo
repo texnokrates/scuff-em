@@ -17,6 +17,9 @@ MATERIAL DRUDE_TEST
 ENDMATERIAL
 
 OBJECT CRDrudeSphere
-	MESHFILE Sphere_327.msh
+	# Sphere_138 (92 panels): the CR assemblies are this test's cost
+	# driver; the holomorphicity check needs only a curved production-like
+	# mesh, not a converged discretization.
+	MESHFILE Sphere_138.msh
 	MATERIAL DRUDE_TEST
 ENDOBJECT

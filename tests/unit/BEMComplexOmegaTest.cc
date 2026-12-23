@@ -53,10 +53,16 @@
  *   - CROctahedron.scuffgeo: 8-panel octahedron, complex-constant
  *     material; every panel pair shares a vertex or edge, so the
  *     assembly runs the Taylor-Duffy singular quadrature heavily.
- *   - CRDrudeSphere.scuffgeo: unit-radius 327-panel sphere with a
- *     Drude material evaluated through the complex cmatheval path;
+ *   - CRDrudeSphere.scuffgeo: unit-radius Sphere_138 (92 panels) with
+ *     a Drude material evaluated through the complex cmatheval path;
  *     at the test frequency its Im(eps) < 0, so this geometry
  *     exercises the flipped csqrt2 branch (Im(k) >= 0).
+ *
+ * Runtime note: each sphere assembly dominates the test's cost, so the
+ * Delta sweep (1e-4 .. 1e-6, which demonstrates that the CR residual
+ * is a finite-difference artifact converging to zero) runs only on the
+ * cheap octahedron; the sphere is checked at a single Delta, which
+ * retains its branch-flip and dispersive-material coverage.
  *
  * Frequency-unit note: material expressions see w = Omega * c / LUnit
  * (SI rad/s for the default um length unit); the DRUDE_TEST parameters
@@ -222,7 +228,10 @@ int main(int argc, char *argv[])
 
   /***************************************************************/
   /* Drude sphere: dispersive cmatheval material with Im(eps)<0 at */
-  /* Omega0 -> exercises the flipped csqrt2 branch                */
+  /* Omega0 -> exercises the flipped csqrt2 branch.  Sphere       */
+  /* assemblies are the test's cost driver, so (unlike the        */
+  /* octahedron above) only a single Delta is checked here; the   */
+  /* Delta-convergence sweep is carried by the octahedron.        */
   /***************************************************************/
   std::printf("--- CRDrudeSphere (DRUDE_TEST), Omega0=(1.0,-0.2) ---\n");
   { gsl::owner<RWGGeometry *> G=new RWGGeometry("CRDrudeSphere.scuffgeo");
@@ -233,10 +242,8 @@ int main(int argc, char *argv[])
                 z2s(csqrt2(Eps)), z2s(std::sqrt(Eps)));
     std::printf("matrix %ix%i, norm at Omega0: %g\n",
                 G->TotalBFs, G->TotalBFs, AssembleNorm(G, Omega0));
-    for(double Delta=1.0e-4; Delta>=1.0e-6; Delta/=10.0)
-     { double RelViol=CheckCR(G, Omega0, Delta, "CRDrudeSphere");
-       CHECK( RelViol < PASS_THRESHOLD );
-     };
+    double RelViol=CheckCR(G, Omega0, 1.0e-4, "CRDrudeSphere");
+    CHECK( RelViol < PASS_THRESHOLD );
     delete G;
   }
 

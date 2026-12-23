@@ -265,10 +265,9 @@ if(BUILD_TESTING)
         "$<TARGET_FILE:scuff-neq>"
         "$<TARGET_FILE:scuff-scatter>"
     )
-    # The 4x4-sheet analytic part is O(N^2) and takes ~17 min under the
-    # ASan+UBSan trees (build-full/build-min, 8 threads); on slower
-    # shared boxes with OMP_NUM_THREADS=2 it was measured at ~50 min
-    # standalone, so budget headroom for both regimes.
+    # Sanitizer trees are the slow regime (6-core desktop, OMP 2):
+    # ~10 min standalone under ASan+UBSan after the 2026-12-22 part-B
+    # mesh reduction; slower shared boxes get the full 4200 s budget.
     set_tests_properties(ScuffNEQImpedance PROPERTIES TIMEOUT 4200)
 
     # Regression test for scuff-scatter PFT methods with multiple summed

@@ -64,7 +64,7 @@ file(MAKE_DIRECTORY "${BEM_COMPLEX_OMEGA_TEST_DIR}")
 foreach(_file "${CMAKE_CURRENT_SOURCE_DIR}/CROctahedron.scuffgeo"
               "${CMAKE_CURRENT_SOURCE_DIR}/CRDrudeSphere.scuffgeo"
               "${CMAKE_CURRENT_SOURCE_DIR}/Octahedron.msh"
-              "${PROJECT_SOURCE_DIR}/tests/Mie/Sphere_327.msh")
+              "${PROJECT_SOURCE_DIR}/examples/SolidSphere/Sphere_138.msh")
   get_filename_component(_name "${_file}" NAME)
   configure_file("${_file}" "${BEM_COMPLEX_OMEGA_TEST_DIR}/${_name}" COPYONLY)
 endforeach()

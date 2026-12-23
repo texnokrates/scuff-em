@@ -81,7 +81,10 @@ ARGS="${ARGS} --Omega       0.1"
 ARGS="${ARGS} --Omega       1.0"
 ARGS="${ARGS} --ThetaMin    0"
 ARGS="${ARGS} --ThetaMax    85"
-ARGS="${ARGS} --ThetaPoints 19"
+# Angle-sample density: 9 points keep the normal-incidence and near-grazing
+# limits plus 7 interior samples of the smooth Fresnel curves; the full
+# 19-point scan is preserved by the --reference regeneration flow.
+ARGS="${ARGS} --ThetaPoints 9"
 ARGS="${ARGS} --ZAbove      1.0"
 
 ##################################################

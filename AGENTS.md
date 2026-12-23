@@ -31,9 +31,17 @@ CMake (>= 3.20) is the sole build system (Autotools and SWIG/Python bindings wer
 cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
 cmake --build build -j "$(nproc)"
 
-# Fast unit tests (~0.2s) vs full CTest suite (includes Mie & Fresnel, ~3 min)
-ctest --test-dir build --output-on-failure -R '^(UnitTests|TypedCli|Geometry|Spherical|MeshParser)$'
+# Fast unit tests (~5s total) vs full CTest suite (24 tests, ~5 min at -j 2
+# on a 6-core desktop with the default SCUFF_TEST_OMP_THREADS=2)
+ctest --test-dir build --output-on-failure -R '^(UnitTests|TypedCli|Geometry|Spherical|MeshParser|Beyn)$'
 ctest --test-dir build --output-on-failure -j 2
+
+# The Mie/Fresnel reference data is tied to the scripts' sampling (tests/Mie/OmegaFile,
+# --ThetaPoints in tests/Fresnel/TestFresnel.sh).  If you change the sampling,
+# regenerate the reference files with the current build and matching thread count:
+#   PATH=build/bin:$PATH CHECKSCUFFDATA=build/bin/CheckSCUFFData OMP_NUM_THREADS=2 \
+#     bash tests/Mie/TestMie.sh --reference        # run from a scratch dir with the inputs
+# and copy the generated reference/ files back under tests/{Mie,Fresnel}/reference/.
 
 # ASan + UBSan + LSan on unit tests
 ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
