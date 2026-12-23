@@ -105,6 +105,48 @@ bool ExpectErrExit(Fn &&Func, const char *ExpectedSubstr)
   return Got.find(ExpectedSubstr) != std::string::npos;
 }
 
+void TestEmptyLatticeGeometry()
+{
+  /* Regression test for the scuff-ldos --HalfSpace BZ-route crash found
+     while investigating upstream #57 (2026-12-23): a .scuffgeo defining
+     only LATTICE/REGION (no OBJECTs) is legal input, but the RWGGeometry
+     constructor unconditionally loaded Surfaces[0] and stamped the
+     zero-size offset/Mate arrays -> SIGSEGV. Also pins that the public
+     AveragePanelArea is a finite mean panel area (it used to be divided
+     by the still-zero TotalPanels -> inf for every non-periodic
+     geometry, since only InitPBCData set the totals before the division). */
+  {
+    std::FILE *f = std::fopen("EmptyLattice.scuffgeo", "w");
+    CHECK(f != nullptr);
+    std::fputs("LATTICE\n"
+               "  VECTOR 20 0 0\n"
+               "  VECTOR 0 20 0\n"
+               "ENDLATTICE\n"
+               "REGION Vacuum MATERIAL VACUUM\n", f);
+    std::fclose(f);
+    std::unique_ptr<RWGGeometry> G(new RWGGeometry("EmptyLattice.scuffgeo"));
+    CHECK(G->NumSurfaces == 0);
+    CHECK(G->LDim == 2);
+    CHECK(G->TotalBFs == 0);
+    CHECK(G->TotalPanels == 0);
+    CHECK(std::isfinite(G->AveragePanelArea));
+  }
+  {
+    std::unique_ptr<RWGGeometry> G(new RWGGeometry("TwoSpheres.scuffgeo"));
+    CHECK(G->NumSurfaces == 2);
+    CHECK(std::isfinite(G->AveragePanelArea));
+    CHECK(G->AveragePanelArea > 0.0);
+    double sum = 0.0;
+    int np = 0;
+    for (int ns = 0; ns < G->NumSurfaces; ns++)
+     for (int npanel = 0; npanel < G->Surfaces[ns]->NumPanels; npanel++)
+      { sum += G->Surfaces[ns]->Panels[npanel]->Area;
+        np++; }
+    CHECK(np == G->TotalPanels);
+    CHECK(std::abs(G->AveragePanelArea - sum/np) <= 1e-10*(sum/np));
+  }
+}
+
 void TestPeriodicNullKBlochGuards()
 {
   /* Regression test for upstream #217: calling AssembleBEMMatrixBlock or
@@ -572,6 +614,7 @@ int main()
 {
   TestSingleSurfaceDestructor();
   TestMatedSurfacesDestructor();
+  TestEmptyLatticeGeometry();
   TestPeriodicNullKBlochGuards();
   TestTaylorDuffyIssue29();
   TestBZIntegration();
