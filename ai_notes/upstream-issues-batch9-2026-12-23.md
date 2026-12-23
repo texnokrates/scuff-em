@@ -175,7 +175,7 @@ ill-conditioned system. Commit `34d967a9` locks thread-invariance + PEC
 octahedron isotropy (alpha=3.946676 um^3, off-diagonals ~0) as `ScuffStatic`
 CTest part 3.
 
-## #57 recheck -- REPRODUCED (DGF route discrepancy is real, localized); + empty-geometry ctor crash fixed
+## #57 -- REPRODUCED, ROOT-CAUSED, FIXED (three stacked defects)
 
 Post-#130 recheck of the reporter's scenario (PEC stand-in for silver to
 keep the anchor exact; the same machinery): three code paths for the
@@ -188,16 +188,26 @@ scattered half-space DGF at r=r', heights z=0.1/0.3 um, Omega=0.5:
     1e-4) agree, but the real parts of all GE/GM components are low by
     a z-dependent factor (~32 % at z=0.1, ~0.2 % at z=0.3) --
     exactly the reporter's small-z-only disagreement signature.
-Tightening --RelTol to 1e-6 changes the BZ numbers zero -> the lattice
-sum converges to a *wrong integrand*: this is a Cartesian-branch
-integrand defect (the profile matches the missing large-q/static
-principal-value piece that the polar branch integrates separately via
-its second (evanescent, q -> k0/(1-u)) sub-integral; the contact/
-longitudinal weight looks ~2/3-like, hinting at a dropped delta-like
-term), not a convergence-parameter artifact. Scratch repro:
-`scratch/issue57/repro57.sh` (3-way table). Root-cause fix is the first
-work item of batch 10; the periodic BZ route remains *unvalidated for
-real parts* until then (LDOS/Im parts are usable).
+Initial --RelTol probes appeared tolerance-independent; the full
+A-dependence + budget study resolved it: the Cartesian
+integrand is FINE -- the BZ route's reciprocal-lattice shell sum was
+SILENTLY TRUNCATED. GetLatticeSum stops at MaxCells (=--MaxEvals,
+default 10000) or after 3 shells under --RelTol; for the half-space
+DGF the evanescent tail lives at |q| ~ 1/(2z), so at z=0.1 um, A=20 um
+the sum exhausts the budget at |q|~15.9 while ~25+ is needed -- real
+parts ~32 % low, imaginary parts (propagating disk, resolved) exact.
+With --MaxEvals 260000 the same command matches the image method to
+7.5e-4 (z=0.1) / 2e-4 (z=0.3). Fix (commit 4d2007a7): GetHalfSpaceDGFs_BZ
+now warns once per process when the shell sum exhausts its budget,
+naming the reached |q| and the remedies, and ScuffLDOSHalfSpace gained
+part 4 pinning the BZ route against the exact image method. Scratch
+repro retained: `scratch/issue57/repro57.sh` (3-way table).
+Note the initial hypothesis in this note's history ("integrand defect /
+missing contact term") was WRONG -- the A-dependence (A=50/100 runs got
+*worse*, converging toward only-propagating-disk values) and the
+budget-raise experiment (260000 cells -> 7.5e-4 agreement) are what
+pinned the true truncation cause; documented here so future readers
+trust the experiments over the first diagnosis.
 
 Found while running that repro: the canonical lattice+REGION-only
 .scuffgeo (no OBJECTs) -- the natural input for exactly this workflow
@@ -256,10 +266,11 @@ differences for the unmixed second partials with an `R[i]==0` step-size
 guard), so it does NOT share the fixed `1/z` cancellation structure -- but
 its finite-difference noise and exact-source-point behavior are unvalidated
 against the non-periodic limit; relevant for periodic LDOS/DGF workflows.
-- #57: recheck the reporter's silver-half-space `G_zz` comparison now
-  that the vacuum/PS direct term is stabilized (the issue's
-  `z=0.1`-scale discrepancy may have been this cancellation; worth a
-  targeted rerun in a future batch).
+- #57 (RESOLVED same day, see section above): root cause was the BZ
+  shell-sum budget truncation, not the integrand; warn-on-exhaustion +
+  validation part 4 landed in 4d2007a7. The *original* silver-vs-direct
+  44-comment thread may still contain the #130 cancellation component
+  for the API routes -- both now fixed.
 - #233 part 2 / #245-era forensics, EMTPFT method-2 (default,
   `SCUFF_EMTPFTI_EHDERIVATIVES2`) scattered torque: root cause now
   fully mapped. `ScatteredPFTIs`' method-2 branch fills only PSCAT +
