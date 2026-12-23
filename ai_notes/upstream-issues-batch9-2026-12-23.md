@@ -175,6 +175,41 @@ ill-conditioned system. Commit `34d967a9` locks thread-invariance + PEC
 octahedron isotropy (alpha=3.946676 um^3, off-diagonals ~0) as `ScuffStatic`
 CTest part 3.
 
+## #57 recheck -- REPRODUCED (DGF route discrepancy is real, localized); + empty-geometry ctor crash fixed
+
+Post-#130 recheck of the reporter's scenario (PEC stand-in for silver to
+keep the anchor exact; the same machinery): three code paths for the
+scattered half-space DGF at r=r', heights z=0.1/0.3 um, Omega=0.5:
+ 1. `--GroundPlane` (image source, independent): reference.
+ 2. `--HalfSpace PEC --SkipBZIntegration` (polar branch, batch-8
+    validated): matches the image method to 8e-6 / 2e-4 relative.
+ 3. `--HalfSpace PEC` with BZ integration (Cartesian branch,
+    `GetHalfSpaceDGFs_BZ`): imaginary parts (hence the LDOS column,
+    1e-4) agree, but the real parts of all GE/GM components are low by
+    a z-dependent factor (~32 % at z=0.1, ~0.2 % at z=0.3) --
+    exactly the reporter's small-z-only disagreement signature.
+Tightening --RelTol to 1e-6 changes the BZ numbers zero -> the lattice
+sum converges to a *wrong integrand*: this is a Cartesian-branch
+integrand defect (the profile matches the missing large-q/static
+principal-value piece that the polar branch integrates separately via
+its second (evanescent, q -> k0/(1-u)) sub-integral; the contact/
+longitudinal weight looks ~2/3-like, hinting at a dropped delta-like
+term), not a convergence-parameter artifact. Scratch repro:
+`scratch/issue57/repro57.sh` (3-way table). Root-cause fix is the first
+work item of batch 10; the periodic BZ route remains *unvalidated for
+real parts* until then (LDOS/Im parts are usable).
+
+Found while running that repro: the canonical lattice+REGION-only
+.scuffgeo (no OBJECTs) -- the natural input for exactly this workflow
+-- SIGSEGV'd in the `RWGGeometry` constructor (unguarded Surfaces[0]
+load + null writes into the zero-size offset/Mate arrays). Fixed with
+the normalization ordering bug found en route (public `AveragePanelArea`
+was inf for all non-periodic geometries; no in-tree consumer, so no
+numerical change). Commit `ef19a682`; regression test
+`TestEmptyLatticeGeometry` in the `Geometry` CTest. Full suites after
+the fix: plain 30/30, ASan build-full 30/30, ASan build-min 30/30,
+tidy clean.
+
 ## Machine finding — LSan unusable on `malakiitti` (yama ptrace_scope=2)
 
 A first unguarded full ASan CTest run reported 30/30 "failures" whose
