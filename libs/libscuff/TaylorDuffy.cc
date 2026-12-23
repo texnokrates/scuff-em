@@ -29,6 +29,7 @@
 #include <string.h>
 #include <math.h>
 
+#include <algorithm>
 #include <complex>
 
 #include <libhrutil.h>
@@ -272,6 +273,36 @@ void InitTaylorDuffyArgs(TaylorDuffyArgStruct *Args)
 }
 
 /***************************************************************/
+/* check that every requested (P,kernel) combination is        */
+/* integrable in its innermost w-power: TD_RP kernels reduce   */
+/* the w-integral of the n=nMin term to 1/(1+n+nOff+p), which  */
+/* diverges for 1+n+nOff+p <= 0. upstream this silently divided*/
+/* by zero and poisoned the cubature result with Inf/NaN       */
+/* (HomerReid/scuff-em issue #29, MFIE-type common-edge        */
+/* singularity); diagnose instead. In-tree users (GCME         */
+/* PMCHWG1/UNITY/PMCHWC combinations) never satisfy the        */
+/* divergence condition: their divergent-power w^0 coefficients*/
+/* vanish identically in the common-edge case.                 */
+/***************************************************************/
+static void CheckTDIntegrability(TDWorkspace *TDW, int nOff)
+{
+  for(int npk=0; npk<TDW->NumPKs; npk++)
+   { if (TDW->KIndex[npk] != TD_RP) continue;
+     int np = TDW->PIndex[npk];
+     if (TDW->nMax[np] < TDW->nMin[np]) continue; // nothing survives the
+                                                   // zero filter
+     double p = real(TDW->KParam[npk]);
+     double qmin = 1.0 + (double)(TDW->nMin[np]+nOff) + p;
+     if (qmin <= 0.0)
+      ErrExit("TaylorDuffy(): non-integrable TD_RP kernel: PIndex %i with"
+              " kernel exponent p=%g, WhichCase %i: the innermost-power"
+              " integral ~ int_0^1 w^%g dw diverges (no coefficient"
+              " cancellation can rescue it region-wise)",
+              np, p, TDW->WhichCase, qmin-1.0);
+   };
+}
+
+/***************************************************************/
 /***************************************************************/
 /***************************************************************/
 void TaylorDuffy(TaylorDuffyArgStruct *Args)
@@ -331,7 +362,22 @@ CheckEnv("SCUFF_TAYLORDUFFY_MAXEVAL", &MaxEval);
   /***************************************************************/
   /***************************************************************/
   ComputeGeometricParameters(Args,TDW);
-  
+
+  /***************************************************************/
+  /* precheck the TD_RP (X^p) kernels: the smallest surviving     */
+  /* Upsilon power n contributes int_0^1 x^{n+nOff+p} dx          */
+  /* = 1/(1+n+nOff+p), which diverges for 1+n+nOff+p <= 0.        */
+  /* upstream this silently                                        */
+  /* propagates Inf/NaN through the cubature (issue #29: the      */
+  /* MFIE-type TD_NMULLERC, p=-3 common-edge case); diagnose      */
+  /* instead, since no numerical regularization can rescue a      */
+  /* genuinely non-integrable kernel/polynomial combination.      */
+  /* nOff is the same per-case offset used in TaylorDuffySum.     */
+  /***************************************************************/
+  if (WhichCase==TD_COMMONTRIANGLE) { int nOff=1; CheckTDIntegrability(TDW,nOff); }
+  else if (WhichCase==TD_COMMONEDGE) { int nOff=2; CheckTDIntegrability(TDW,nOff); }
+  else                               { int nOff=3; CheckTDIntegrability(TDW,nOff); }
+
   /***************************************************************/
   /* assume we are twice integrable and check for otherwise      */
   /***************************************************************/
@@ -1417,7 +1463,9 @@ void ComputeGeometricParameters(TaylorDuffyArgStruct *Args,
           C[0] = VecDot(AT, VecCross(A, AP, Scratch) );
           C[1] = VecDot(AT, VecCross(A, BP, Scratch) );
           C[2] = VecDot(BT, VecCross(B, AP, Scratch) );
-          C[3] = VecDot(BT, VecCross(B, AP, Scratch) );
+          // upstream typo: this duplicated C[2]'s AP instead of using BP
+          // (pattern per G1/G2 and EPPFT3 blocks); fix per issue #29 audit.
+          C[3] = VecDot(BT, VecCross(B, BP, Scratch) );
           M[ 0 + 0*4 ] =  VecDot(AT, VecCross(A,  DP, Scratch) );
           M[ 0 + 2*4 ] = -VecDot(AT, VecCross(AP, DP, Scratch) );
           M[ 0 + 3*4 ] = -VecDot(AT, VecCross(BP, DP, Scratch) );
@@ -1499,20 +1547,32 @@ void ComputeGeometricParameters(TaylorDuffyArgStruct *Args,
      /* determine the lower and upper limits of the sum over n,     */
      /* and the number of nonzero monomial coefficients in the      */
      /* Upsilon vector                                              */
-     /* The check on the magnitude of Upsilon below should really   */
-     /* involve a lengthscale these the Upsilon values are          */
-     /* dimensionful quantities; but                                */
+     /*                                                             */
+     /* the Upsilon values are dimensionful, so a fixed absolute    */
+     /* zero threshold silently kills legitimate coefficients for   */
+     /* small panels (issue #29: micron-scale meshes returned 0 or  */
+     /* wrong values). filter instead relative to the largest       */
+     /* coefficient of this P polynomial: roundoff-level garbage    */
+     /* (products of parallel vectors etc.) is ~eps*MaxAbs and      */
+     /* still gets zeroed, while physically small-but-real terms    */
+     /* survive.                                                   */
      /***************************************************************/
      CMVStoUpsilon(Args->WhichCase, C, M, V, S, TDW->Upsilon[np]);
-   
+
+     double MaxAbs=0.0;
+     for(int n=0; n<NUMWPOWERS; n++)
+      for(int nr=0; nr<NumRegions; nr++)
+       for(int nm=0; nm<NUMMONOMIALS; nm++)
+        MaxAbs = std::max(MaxAbs, fabs(TDW->Upsilon[np][nr][n][nm]));
+     double ZeroTol = 1.0e-8*MaxAbs;
+
      int nMin=NUMWPOWERS-1;
      int nMax=-1;
      int MaxMonomial=-1;
      for(int n=0; n<NUMWPOWERS; n++)
       for(int nr=0; nr<NumRegions; nr++)
        for(int nm=0; nm<NUMMONOMIALS; nm++)
- //       if ( TDW->Upsilon[np][nr][n][nm] != 0.0 )
-        if ( fabs(TDW->Upsilon[np][nr][n][nm]) > 1.0e-8 )
+        if ( fabs(TDW->Upsilon[np][nr][n][nm]) > ZeroTol )
          { if (n<nMin) nMin=n;
            if (n>nMax) nMax=n;
            if (nm>MaxMonomial) MaxMonomial=nm;
