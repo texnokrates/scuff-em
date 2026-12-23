@@ -355,6 +355,15 @@ cdouble GFullTwiddle1D(double kx, double Rho, cdouble k,
                 ? cdouble(0.0, -sqrt(-real(kt2)))
                 : sqrt(kt2);
   cdouble K[3]{};
+  // K_n(0) diverges; Amos exits with ierr=1 and leaves the zero-init
+  // array untouched (with a stderr warning per call). Axis probes
+  // (Rho=0) and Rayleigh-point probes (kt=0) hit this; the values are
+  // never used as physical fields there. Skip the call for identical
+  // numbers minus the log noise (batch-8 follow-up on issue #243).
+  if (kt*Rho == cdouble(0.0,0.0))
+   { if (dGdRho) dGdRho[0]=dGdRho[1]=0.0;
+     return 0.0;
+   };
   AmosBessel('K',kt*Rho,0.0,3,false,K,nullptr);
   double Denom = 4.0*M_PI*M_PI;
 

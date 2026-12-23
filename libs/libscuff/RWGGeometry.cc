@@ -714,24 +714,36 @@ RWGGeometry::RWGGeometry(const char *pGeoFileName, int pLogLevel)
   Log("Flipped %i panel normals to comport with region definitions.",NumFlipped);
  
   /*******************************************************************/
-  /* compute average panel area for statistical bookkeeping purposes */
+  /* compute total panel area for statistical bookkeeping purposes   */
+  /* (the average is taken below, once TotalPanels is known: this    */
+  /* used to divide by the still-zero TotalPanels, leaving the public*/
+  /* AveragePanelArea member == inf for every geometry)              */
   /*******************************************************************/
-  AveragePanelArea=0.0; 
+  double PanelAreaSum=0.0;
   for(int ns=0; ns<NumSurfaces; ns++)
    for(int np=0; np<Surfaces[ns]->NumPanels; np++)
-    AveragePanelArea+=Surfaces[ns]->Panels[np]->Area;
-  AveragePanelArea/=((double) TotalPanels);
+    PanelAreaSum+=Surfaces[ns]->Panels[np]->Area;
 
   /***************************************************************/
   /* initialize arrays of basis-function, edge, and panel offsets*/
+  /* note: geometry files with no OBJECTs are legal (lattice     */
+  /* and/or region definitions only -- e.g. the BZ-integrated    */
+  /* scuff-ldos --HalfSpace workflow); the historical unconditional */
+  /* Surfaces[0] load and offset-array stamp crashed on them      */
   /***************************************************************/
   BFIndexOffset    = (int *)mallocEC(NumSurfaces*sizeof(int));
   EdgeIndexOffset  = (int *)mallocEC(NumSurfaces*sizeof(int));
   PanelIndexOffset = (int *)mallocEC(NumSurfaces*sizeof(int));
-  TotalBFs    = Surfaces[0]->NumBFs;
-  TotalEdges  = Surfaces[0]->NumEdges;
-  TotalPanels = Surfaces[0]->NumPanels;
-  BFIndexOffset[0]=EdgeIndexOffset[0]=PanelIndexOffset[0]=0;
+  TotalBFs    = 0;
+  TotalEdges  = 0;
+  TotalPanels = 0;
+  if (NumSurfaces > 0)
+   { 
+     TotalBFs    = Surfaces[0]->NumBFs;
+     TotalEdges  = Surfaces[0]->NumEdges;
+     TotalPanels = Surfaces[0]->NumPanels;
+     BFIndexOffset[0]=EdgeIndexOffset[0]=PanelIndexOffset[0]=0;
+   }
   for(int ns=1; ns<NumSurfaces; ns++)
    { 
      TotalBFs    += Surfaces[ns]->NumBFs;
@@ -742,6 +754,7 @@ RWGGeometry::RWGGeometry(const char *pGeoFileName, int pLogLevel)
      EdgeIndexOffset[ns]  = EdgeIndexOffset[ns-1]  + Surfaces[ns-1]->NumEdges;
      PanelIndexOffset[ns] = PanelIndexOffset[ns-1] + Surfaces[ns-1]->NumPanels;
    }
+  AveragePanelArea = (TotalPanels > 0) ? PanelAreaSum/((double) TotalPanels) : 0.0;
 
   /***************************************************************/
   /* allocate space for cached epsilon and mu values *************/
@@ -768,7 +781,8 @@ RWGGeometry::RWGGeometry(const char *pGeoFileName, int pLogLevel)
   /*                   Mate[k] = i                               */
   /***************************************************************/
   Mate=(int *)mallocEC(NumSurfaces*sizeof(int));
-  Mate[0]=-1;
+  if (NumSurfaces > 0) // empty geometries are legal (lattice-only inputs)
+   Mate[0]=-1;
   for(int ns=1; ns<NumSurfaces; ns++)
    { RWGSurface *S=Surfaces[ns];
      Mate[ns]=-1;

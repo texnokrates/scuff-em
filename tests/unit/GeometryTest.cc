@@ -22,6 +22,7 @@
 #include "libscuffInternals.h"
 #include "PFTOptions.h"
 #include "GBarAccelerator.h"
+#include "TaylorDuffy.h"
 
 using namespace scuff;
 
@@ -104,6 +105,48 @@ bool ExpectErrExit(Fn &&Func, const char *ExpectedSubstr)
   return Got.find(ExpectedSubstr) != std::string::npos;
 }
 
+void TestEmptyLatticeGeometry()
+{
+  /* Regression test for the scuff-ldos --HalfSpace BZ-route crash found
+     while investigating upstream #57 (2026-12-23): a .scuffgeo defining
+     only LATTICE/REGION (no OBJECTs) is legal input, but the RWGGeometry
+     constructor unconditionally loaded Surfaces[0] and stamped the
+     zero-size offset/Mate arrays -> SIGSEGV. Also pins that the public
+     AveragePanelArea is a finite mean panel area (it used to be divided
+     by the still-zero TotalPanels -> inf for every non-periodic
+     geometry, since only InitPBCData set the totals before the division). */
+  {
+    std::FILE *f = std::fopen("EmptyLattice.scuffgeo", "w");
+    CHECK(f != nullptr);
+    std::fputs("LATTICE\n"
+               "  VECTOR 20 0 0\n"
+               "  VECTOR 0 20 0\n"
+               "ENDLATTICE\n"
+               "REGION Vacuum MATERIAL VACUUM\n", f);
+    std::fclose(f);
+    std::unique_ptr<RWGGeometry> G(new RWGGeometry("EmptyLattice.scuffgeo"));
+    CHECK(G->NumSurfaces == 0);
+    CHECK(G->LDim == 2);
+    CHECK(G->TotalBFs == 0);
+    CHECK(G->TotalPanels == 0);
+    CHECK(std::isfinite(G->AveragePanelArea));
+  }
+  {
+    std::unique_ptr<RWGGeometry> G(new RWGGeometry("TwoSpheres.scuffgeo"));
+    CHECK(G->NumSurfaces == 2);
+    CHECK(std::isfinite(G->AveragePanelArea));
+    CHECK(G->AveragePanelArea > 0.0);
+    double sum = 0.0;
+    int np = 0;
+    for (int ns = 0; ns < G->NumSurfaces; ns++)
+     for (int npanel = 0; npanel < G->Surfaces[ns]->NumPanels; npanel++)
+      { sum += G->Surfaces[ns]->Panels[npanel]->Area;
+        np++; }
+    CHECK(np == G->TotalPanels);
+    CHECK(std::abs(G->AveragePanelArea - sum/np) <= 1e-10*(sum/np));
+  }
+}
+
 void TestPeriodicNullKBlochGuards()
 {
   /* Regression test for upstream #217: calling AssembleBEMMatrixBlock or
@@ -135,6 +178,85 @@ void TestPeriodicNullKBlochGuards()
   CHECK(ExpectErrExit(
       [&]() { G->GetPFT(0, nullptr, cdouble(0.5, 0.0), PFT, &Opts); },
       "EMTPFT"));
+}
+
+void TestTaylorDuffyIssue29()
+{
+  /* Regression test for upstream #29 (Taylor-Duffy singular-integral NaNs).
+   *
+   * Geometry: the common-edge panel pair of D. Powell's issue gist
+   * (unit-scale version), kernel TD_RP with exponents p=-1 (convergent)
+   * and p=-3 (genuinely non-integrable for TD_NMULLERC: the w^0 term
+   * reduces to int_0^1 w^{-1} dw).
+   *
+   * Guards:
+   *  (a) scale invariance of the zero-filter: Upsilon coefficients are
+   *      dimensionful products of panel edge vectors; the old fixed
+   *      1e-8 absolute threshold silently returned 0 for sub-30nm
+   *      panels, including the in-use PMCHWC p=-3 (FIBBI / force-by-box)
+   *      combination -- results must now be identical for similar
+   *      geometries at all scales.
+   *  (b) the non-integrable combination must ErrExit with a diagnostic
+   *      instead of silently returning NaN (issue's headline symptom).
+   *  (c) TD_NMULLERC C[3] copy-paste fix: pinned reference value. */
+  const double V1[3] = {-1.91342, 4.6194, 0.0};
+  const double V2[3] = {0.0, 5.0, 0.0};
+  const double V3[3] = {-1.1985, 4.66093, 1.35621};
+  const double V3P[3] = {-1.3034, 4.68479, -1.16358};
+
+  auto EvalTD = [&](double scale, int PIdx, cdouble KParam) -> cdouble
+  {
+    double v1[3], v2[3], v3[3], v3p[3], s1[3], s2[3], nrm[3];
+    for (int i = 0; i < 3; i++)
+     { v1[i] = scale*V1[i]; v2[i] = scale*V2[i];
+       v3[i] = scale*V3[i]; v3p[i] = scale*V3P[i]; }
+    VecSub(v2, v1, s1); VecSub(v3, v1, s2); VecCross(s1, s2, nrm);
+    double nm = std::sqrt(VecDot(nrm, nrm));
+    for (int i = 0; i < 3; i++) nrm[i] /= nm;
+
+    int PIndex[1] = {PIdx}, KIndex[1] = {TD_RP};
+    cdouble kp[1] = {KParam}, Result[1], Error[1];
+    TaylorDuffyArgStruct A;
+    TaylorDuffyArgStruct *TD = &A;
+    InitTaylorDuffyArgs(TD);
+    TD->WhichCase = TD_COMMONEDGE;
+    TD->V1 = v1; TD->V2 = v2; TD->V3 = v3; TD->V2P = v2; TD->V3P = v3p;
+    TD->NumPKs = 1; TD->PIndex = PIndex; TD->KIndex = KIndex; TD->KParam = kp;
+    TD->Result = Result; TD->Error = Error;
+    TD->Q = v3; TD->QP = v3p; TD->nHat = nrm;
+    TD->AbsTol = 0.0; TD->RelTol = 1.0e-10; TD->MaxEval = 10000;
+    TaylorDuffy(TD);
+    return Result[0];
+  };
+
+  // (a) in-use FIBBI combination PMCHWC/p=-3: scale-invariant result
+  // (coefficients ~L^3 cancel the kernel L^-3); the old absolute filter
+  // returned 0 below |L| ~ 3e-2, silently corrupting force-by-box
+  // contributions on nano-scale meshes.
+  double wc1 = real(EvalTD(1.0, TD_PMCHWC, -3.0));
+  CHECK(std::abs(wc1 + 1.989329501920e-04) <= 1e-9*std::abs(wc1));
+  CHECK(std::abs(real(EvalTD(1.0e-2, TD_PMCHWC, -3.0)) - wc1) <= 1e-8*std::abs(wc1));
+  CHECK(std::abs(real(EvalTD(1.0e-3, TD_PMCHWC, -3.0)) - wc1) <= 1e-8*std::abs(wc1));
+  CHECK(std::abs(real(EvalTD(1.0e-4, TD_PMCHWC, -3.0)) - wc1) <= 1e-8*std::abs(wc1));
+  // UNITY/p=-1 scales as L^-1, PMCHWG1/p=-1 as L^1
+  double un1 = real(EvalTD(1.0, TD_UNITY, -1.0));
+  CHECK(std::abs(un1) > 0.0);
+  CHECK(std::abs(real(EvalTD(1.0e-3, TD_UNITY, -1.0)) - un1*1.0e+3)
+        <= 1e-8*std::abs(un1)*1.0e+3);
+  double g1 = real(EvalTD(1.0, TD_PMCHWG1, -1.0));
+  CHECK(std::abs(real(EvalTD(1.0e-3, TD_PMCHWG1, -1.0)) - g1*1.0e-3)
+        <= 1e-8*std::abs(g1)*1.0e-3);
+
+  // (c) MFIE-type polynomial, convergent exponent: scale law L^2 and
+  // pinned value at unit scale (post C[3]-typo-fix reference)
+  double nm1 = real(EvalTD(1.0, TD_NMULLERC, -1.0));
+  CHECK(std::abs(nm1 + 3.075356983e-03) <= 1e-9*std::abs(nm1));
+  CHECK(std::abs(real(EvalTD(1.0e-3, TD_NMULLERC, -1.0)) - nm1*1.0e-6)
+        <= 1e-8*std::abs(nm1)*1.0e-6);
+
+  // (b) divergent exponent: clean ErrExit diagnostic at any scale
+  CHECK(ExpectErrExit([&]() { EvalTD(1.0,   TD_NMULLERC, -3.0); }, "non-integrable"));
+  CHECK(ExpectErrExit([&]() { EvalTD(1.0e-3, TD_NMULLERC, -3.0); }, "non-integrable"));
 }
 
 void TestBZIntegrandTrig(void *UserData, cdouble /*Omega*/, double *kBloch,
@@ -492,7 +614,9 @@ int main()
 {
   TestSingleSurfaceDestructor();
   TestMatedSurfacesDestructor();
+  TestEmptyLatticeGeometry();
   TestPeriodicNullKBlochGuards();
+  TestTaylorDuffyIssue29();
   TestBZIntegration();
   Test1DEwaldHighFreq();
   TestEMTPFTByEdge();

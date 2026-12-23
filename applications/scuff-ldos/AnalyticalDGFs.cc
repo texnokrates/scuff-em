@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <cstring>
 #include <filesystem>
@@ -262,8 +263,31 @@ void GetHalfSpaceDGFs_BZ(HMatrix *XMatrix,
   Data->Accumulate  = true;
  
   Log("Evaluating BZ sum for DGF integrand at kBloch=(%e,%e)...", kBloch[0], kBloch[1]);
-  GetLatticeSum(HalfSpaceDGFSummand, static_cast<void *>(Data), 2*IDim, RLBasis,
-                reinterpret_cast<double *>(Sum.data()), AbsTolSum, RelTolSum, MaxCells);
+  int nCells = GetLatticeSum(HalfSpaceDGFSummand, static_cast<void *>(Data), 2*IDim,
+                             RLBasis,
+                             reinterpret_cast<double *>(Sum.data()),
+                             AbsTolSum, RelTolSum, MaxCells);
+
+  /* The half-space DGF integrand decays only as exp(-2 q z) in the  */
+  /* reciprocal lattice sum (q up to ~ (tolerance exponent)/2z for   */
+  /* the smallest source-plane distance z), so the shell sum needs   */
+  /* many more cells than a generic short-ranged lattice sum: this   */
+  /* used to silently truncate when the budget was exhausted, giving */
+  /* real parts of the DGF low by tens of percent at small z         */
+  /* (upstream issue #57; --SkipBZIntegration and --GroundPlane are  */
+  /* unaffected). Warn loudly instead of returning the truncated     */
+  /* integral without saying so.                                     */
+  if (nCells >= MaxCells)
+   { static std::atomic<bool> warned{false};
+     bool announce = !warned.exchange(true);
+     double qre = RLBasis->GetEntryD(0,0), qim = RLBasis->GetEntryD(1,0);
+     double qmag = std::sqrt(qre*qre + qim*qim); // reciprocal lattice spacing
+     double qmax = qmag*std::sqrt((double) nCells/4.0);
+     if (announce)
+      Warn("BZ half-space DGF lattice sum exhausted the %i-cell budget (summed out to |q| ~ %.3g 1/um, while the evanescent tail reaches |q| ~ 1/(2z) for the smallest eval-plane height z): results may be TRUNCATED, raise --MaxEvals or use --SkipBZIntegration (issue #57)",
+           MaxCells, qmax);
+     Log("BZ DGF lattice sum: MaxCells=%i exhausted at |q|max~%.3g", MaxCells, qmax);
+   };
   Log("...%i lattice cells summed",Data->nCalls);
 
   int NX = XMatrix->NR;

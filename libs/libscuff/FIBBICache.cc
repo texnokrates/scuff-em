@@ -30,6 +30,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <math.h>
+#include <errno.h>
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -351,7 +352,8 @@ void FIBBICache::Store(const char *MeshFileName)
 
   FILE *f=fopen(FileName,"w");
   if (!f)
-   { Log("FC::S warning: could not open file %s (aborting cache dump)...",FileName);
+   { Log("FC::S warning: could not open file %s: %s (aborting cache dump)",
+         FileName,strerror(errno));
      return;
    };
   Log("FC::S Writing FIBBI cache to file %s...",FileName);

@@ -11,6 +11,9 @@
 # rejected with "syntax error".  Verifies:
 #  1. A CRLF excitation file parses (LF reference gives identical numbers).
 #  2. A CRLF potential file gives the same results as an LF one.
+# Additionally (upstream issue #247): the --polfile polarizability output
+# must be bit-invariant under OMP_NUM_THREADS, isotropic on the unit PEC
+# octahedron, and pinned to its reference value.
 
 import math
 import os
@@ -100,6 +103,19 @@ def assert_close(label, got, expected, rtol=2e-6):
             raise AssertionError(f"{label}[{i}]: got {g}, expected {e}")
 
 
+def read_pol(path):
+    """Data rows of a .pol file as (label, [9 alpha components])."""
+    rows = []
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            parts = line.split()
+            rows.append((parts[0], [float(x) for x in parts[1:10]]))
+    return rows
+
+
 def main():
     if len(sys.argv) != 2:
         sys.stderr.write(f"Usage: {sys.argv[0]} <scuff-static>\n")
@@ -171,7 +187,49 @@ def main():
         assert_close("excitation vs potential routes",
                      exc_crlf[0][1][3:], pot_crlf[0][1][3:])
 
-    print("PASSED: ScuffStatic CRLF regression tests (upstream issue #54)")
+        # ---- Part 3 (upstream issue #247): determinism of --polfile ----
+        # The issue reports machine-dependent .pol values with an *identical
+        # binary* and identical inputs; no repro files were attached. On this
+        # branch the polarizability output is bit-stable across OpenMP thread
+        # counts (probe: 10 runs at T=1,2,4,8,16 identical; valgrind
+        # --track-origins clean), so any residual machine-to-machine spread
+        # must come from the BLAS/LAPACK/libm environment (IFUNC dispatch),
+        # not from code nondeterminism. Note the .pol header line carries the
+        # hostname and timestamp by design: a raw `diff` of two .pol files
+        # always "differs"; only the data rows are comparable.
+        # Pinned here: thread invariance, isotropy, and the analytic-scale
+        # diagonal alpha ~ 3.9467 um^3 of the unit PEC octahedron.
+        pols = {}
+        for threads in ("1", "4"):
+            env = dict(os.environ)
+            env["OMP_NUM_THREADS"] = threads
+            cmd = [scuff_static, "--geometry", geo,
+                   "--polfile", f"pol_{threads}.pol"]
+            proc = subprocess.run(cmd, cwd=tmp, env=env,
+                                  stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, text=True)
+            if proc.returncode != 0:
+                raise RuntimeError(
+                    f"scuff-static --polfile failed (T={threads}):\n"
+                    f"{proc.stdout}\n{proc.stderr}")
+            pols[threads] = read_pol(os.path.join(tmp, f"pol_{threads}.pol"))
+        if pols["1"] != pols["4"]:
+            raise AssertionError(f".pol not thread-invariant: {pols}")
+        label, vals = pols["1"][0]
+        if label != "Cube":
+            raise AssertionError(f"unexpected .pol label {label!r}")
+        for i in range(3):
+            diag = vals[4 * i]
+            if abs(diag - 3.946676) > 1e-5:
+                raise AssertionError(f"alpha diag[{i}]={diag}, expected 3.946676")
+        for i, off in enumerate(vals):
+            if i in (0, 4, 8):  # diagonals checked above
+                continue
+            if abs(off) > 1e-9:
+                raise AssertionError(f"alpha off-diagonal[{i}]={off}, expected ~0")
+
+    print("PASSED: ScuffStatic CRLF + polfile-determinism regression tests "
+          "(upstream issues #54, #247)")
     return 0
 
 
