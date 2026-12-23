@@ -220,6 +220,31 @@ numerical change). Commit `ef19a682`; regression test
 the fix: plain 30/30, ASan build-full 30/30, ASan build-min 30/30,
 tidy clean.
 
+## #24 — `scuff-transmission` aborts (SIGSEGV) on periodic cube-on-film — NOT REPRODUCIBLE (2015 crash path gone); + new CTest + clean region diagnostic
+
+Issue (2015): scuff-transmission signal-11'd in `DestroyGBarAccelerator`
+during BEM/GBarV assembly for a nanocube array on a thin film; no files
+attached. The implicated destructor and the surrounding GBar accelerator
+machinery were reworked in the #217/#218-era fixes (RhoPoints vector,
+InterpND teardown, null handling). Rebuilt the issue class from the
+description: 2D-periodic unit cell, closed lossy-metal film box + closed
+dielectric cube box touching it (`tests/CubeOnFilm_{film,cube}.msh`,
+classic-kernel gmsh 2.12 Extrude recipe), normal incidence, Lambda=1.0/1.5
+-- runs clean end-to-end on this branch, incl. under ASan/UBSan, with
+physical results (|tTE|~1e-7, |rTE|~0.998, cross-polarization ~1e-8).
+New CTest `ScuffTransmission` locks this (the app previously had no
+coverage).
+
+During the repro a related usability defect surfaced and was fixed: when
+the .scuffgeo declares a *second* vacuum-like REGION (any name other than
+the implicit exterior region) while evaluation points fall in the implicit
+exterior region, `CreateRegionGBA` hit its raw sentinel
+`internal error (1e89,...)(-1e89,...)` -- meaningless to users. It now
+ErrExits naming the region and pointing at the 'Exterior' convention.
+(While bisecting, film-only and gapped-cube variants failed identically:
+the trigger is solely the region misdeclaration, not the touching
+geometry.)
+
 ## Machine finding — LSan unusable on `malakiitti` (yama ptrace_scope=2)
 
 A first unguarded full ASan CTest run reported 30/30 "failures" whose

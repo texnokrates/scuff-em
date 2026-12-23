@@ -386,6 +386,19 @@ if(BUILD_TESTING)
     )
     set_tests_properties(PECBeam1D PROPERTIES TIMEOUT 600)
 
+    # Regression test for the periodic cube-on-film scuff-transmission
+    # abort (upstream issue #24): vendored unit-cell meshes, normal
+    # incidence, physical amplitudes + the region-declaration error path.
+    add_test(NAME ScuffTransmission
+      COMMAND "${CMAKE_COMMAND}" -E env
+        "OMP_NUM_THREADS=${SCUFF_TEST_OMP_THREADS}"
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/TestScuffTransmission.py"
+        "$<TARGET_FILE:scuff-transmission>"
+        "${CMAKE_CURRENT_SOURCE_DIR}"
+    )
+    set_tests_properties(ScuffTransmission PROPERTIES TIMEOUT 900)
+
     # Regression test for the scuff-static parallel-plate constant
     # potential offset (upstream issue #120) on the reporter's mesh.
     add_test(NAME ScuffStaticPlates

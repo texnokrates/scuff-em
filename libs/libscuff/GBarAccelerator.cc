@@ -1203,8 +1203,17 @@ GBarAccelerator *RWGGeometry::CreateRegionGBA(int nr, cdouble Omega, double *kBl
       };
    };
   if ( RMin[0]>RMax[0] || RMin[1]>RMax[1] || RMin[2]>RMax[2] )
-   ErrExit("%s:%i: internal error (%e,%e,%e) (%e,%e,%e)",
-           __FILE__,__LINE__,RMin[0],RMin[1],RMin[2],RMax[0],RMax[1],RMax[2]);
+   { // The sentinel pair (+/-1e89) means no surface bounding this region
+     // contributed to the difference bounding box: in practice this
+     // happens when a .scuffgeo declares a second vacuum-like REGION (a
+     // name other than the implicit exterior region) while the
+     // evaluation points fall in the implicit exterior region -- the
+     // old code just printed the raw sentinels as "internal error"
+     // (found while reproducing upstream issue #24; the 2015 crash
+     // itself in DestroyGBarAccelerator is long gone from this branch).
+     ErrExit("GBar accelerator: region %i (%s) contains evaluation points but no mesh surface lists it in its REGIONS clause; note that the unbounded outer medium is the implicit region declared first (conventionally named 'Exterior')",
+             nr, RegionLabels[nr]);
+   }
 
   return CreateRegionGBA(nr, Omega, kBloch, RMin, RMax, false);
 
