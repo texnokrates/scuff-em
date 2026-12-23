@@ -139,6 +139,14 @@ artificial warning).
 
 ## Local-repro caveat: gcc-14 vs gcc-13 omp.h
 
+> **Superseded 2026-12-23:** the CI image's gcc-13.3 `omp.h` now *also*
+> carries the argument-carrying `__malloc__ (omp_free, ...)` form, so clang-18
+> emits the same error noise on CI as described below locally (50 lines in
+> run #27).  Fixed by a `-D__malloc__(...)=...` extra-arg shim in the workflow;
+> see [`ci-tidy-ratchet-and-dsi-flake-2026-12-23.md`](ci-tidy-ratchet-and-dsi-flake-2026-12-23.md).
+> The clang-18/19-vs-22 support boundary and the "not gating" analysis below
+> remain correct.
+
 clang-18 cannot parse gcc-14's `omp.h` (doubled `__malloc__` attribute:
 `__attribute__((__malloc__, __malloc__ (omp_free), ...))` —
 "'__malloc__' attribute takes no arguments").  This workstation carries
