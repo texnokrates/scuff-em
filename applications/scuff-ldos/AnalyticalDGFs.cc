@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <cstring>
 #include <filesystem>
@@ -277,10 +278,8 @@ void GetHalfSpaceDGFs_BZ(HMatrix *XMatrix,
   /* unaffected). Warn loudly instead of returning the truncated     */
   /* integral without saying so.                                     */
   if (nCells >= MaxCells)
-   { static bool warned=false;
-     bool announce=false;
-     if (!warned)
-      { warned=true; announce=true; }
+   { static std::atomic<bool> warned{false};
+     bool announce = !warned.exchange(true);
      double qre = RLBasis->GetEntryD(0,0), qim = RLBasis->GetEntryD(1,0);
      double qmag = std::sqrt(qre*qre + qim*qim); // reciprocal lattice spacing
      double qmax = qmag*std::sqrt((double) nCells/4.0);
