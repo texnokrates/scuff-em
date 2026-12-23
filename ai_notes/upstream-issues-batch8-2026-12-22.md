@@ -266,8 +266,10 @@ literally, so on such machines run the per-file
   (issue #171's *other* half, per WenjieYao's 2018 comments) remains
   unvalidated; the Cartesian integrand looks consistent but nobody
   has pinned it against an analytic mirror result.
-- `AmosBessel(K,|z|=0)` log-noise guard (see #243).
+- `AmosBessel(K,|z|=0)` log-noise guard (see #243). **DONE 2026-12-23** in batch 9 (commit `5a92174c`).
 - #120/#243 are "verified fixed + regression-locked", not re-debugged.
 - Untouched queue (from the triage note): #173, #143, #44/#38
   (features); #247, #208, #144, #139, #130, #96, #82, #64, #57, #29,
-  #24, #141-adjacent (needs-repro bugs).
+  #24, #141-adjacent (needs-repro bugs). [2026-12-23 update: #29, #130,
+  #242, and the #243 AmosBessel guard landed in batch 9
+  (`upstream-issues-batch9-2026-12-23.md`).]

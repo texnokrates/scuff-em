@@ -2,7 +2,7 @@
 
 Triage of open issues on <https://github.com/HomerReid/scuff-em/issues> as of 2026-12-03 (102 open non-PR issues total; 19 installation/packaging/build-environment issues excluded, along with pure usage/documentation/Python-wrapper questions).
 
-Evaluated against our fork on branch `oc`: initial triage at commit `19047869`; all fixes listed in section 2 are merged into `oc` (latest fix-bearing merge `cc43b903`). Re-verified 2026-12-21: the open-issue claims below were re-checked against current code; the 2026-12-21 seventh batch (section 2g) then fixed #117. The 2026-12-22 eighth batch (section 2h, `upstream-issues-batch8-2026-12-22.md`) fixed #171 and a `RWGGeometry` MESHPATH use-after-free found en route, and verified-resolved #141, #58, #243, #120 plus triaged #144 as an input-mesh defect.
+Evaluated against our fork on branch `oc`: initial triage at commit `19047869`; all fixes listed in section 2 are merged into `oc` (latest fix-bearing merge `cc43b903`). Re-verified 2026-12-21: the open-issue claims below were re-checked against current code; the 2026-12-21 seventh batch (section 2g) then fixed #117. The 2026-12-22 eighth batch (section 2h, `upstream-issues-batch8-2026-12-22.md`) fixed #171 and a `RWGGeometry` MESHPATH use-after-free found en route, and verified-resolved #141, #58, #243, #120 plus triaged #144 as an input-mesh defect. The 2026-12-23 ninth batch (section 2i, `upstream-issues-batch9-2026-12-23.md`) fixed #29 (TaylorDuffy MFIE NaN + a real scale-dependent silent-zero defect in the in-use FIBBI path), #242 (cache-preload warning contract + empty-cache round trip), and #130 (PointSource small-|kr| cancellation + exact dipole self-field at the source point), plus the #243-batch8 AmosBessel log-noise guard.
 
 Document layout: remaining/open issues first (section 1), fixed issues last (section 2, in chronological fix batches).
 
@@ -14,9 +14,9 @@ Document layout: remaining/open issues first (section 1), fixed issues last (sec
 |---|---|
 | **Open functionality gaps** | #173, #143, #44/#38 |
 | **Partially addressed in our fork** | #22, #18, #96 (MMJ teardown memory bugs fixed 2026-12-22; half-RWG flux-accounting gap open, see §2h), #236/#211/#145 (`scuff-rf` substrate half landed 2026-12-06; `scuff-ldos`/`scuff-scatter` halves still open) |
-| **Not yet tested (nontrivial / needs full repro)** | #247, #208, #139, #130, #82, #64, #57, #29, #24 |
+| **Not yet tested (nontrivial / needs full repro)** | #247, #208, #139, #82, #64, #57 (recheck vs stabilized DGF direct term), #24 |
 | **Triage: input-modeling defect, not a code bug** | #144 (blade-antenna zip mesh has a genuine non-manifold 3-panel edge; branch aborts with a precise diagnostic — verified 2026-12-22 on the reporter's exact files) |
-| **Fixed in our fork** | #250/#184 (GMSH MSH v4), #246 (`scuff-integrate` `.SRFlux` `DataColumn 0`), #245 (`--TransFile` in `scuff-scatter` & `scuff-ldos`), #217 (`LATTICE` in `scuff-neq` + periodic `libscuff`/`libTriInt` fixes), #231 (`scuff-rf` `--FVMesh`), #190 (`scuff-rf` port files), #237/#229/#180 (`scuff-integrate` `.SIFlux` integration), #47 (LU-factorized `HMatrix` HDF5 round trip), #234 (`scuff-rf` NULL `FILE*` on unwritable output paths), #218 (1D Ewald `EOpt` overflow for fine 1D periodic fibers), #155 (`scuff-neq` `--DSIPoints`/`--DSIMesh` dispatch + unchecked file opens), #232 (EMTPFT/MomentPFT extinction with multiple incident fields), #115 (`scuff-neq` `--PlotFlux` with `--EMTPFT`), #54 (CRLF input files), #98 (magnetic-dipole point sources in `scuff-scatter`), #117 (`SURFACE_IMPEDANCE` sheets as thermal sources in `scuff-neq`), #171 (`scuff-ldos --HalfSpace --SkipBZIntegration` NaN → exact vs image method), #141 (verified: `scuff-tmatrix` normalization matches analytic Mie), #58 (verified: `--EPFile` vs `--TransFile` consistency), #243 (verified: no NaN anymore, #218's Ewald fixes cured it), #120 (verified: conductor-potential gauge correct; residual midpoint value is physical) |
+| **Fixed in our fork** | #250/#184 (GMSH MSH v4), #246 (`scuff-integrate` `.SRFlux` `DataColumn 0`), #245 (`--TransFile` in `scuff-scatter` & `scuff-ldos`), #217 (`LATTICE` in `scuff-neq` + periodic `libscuff`/`libTriInt` fixes), #231 (`scuff-rf` `--FVMesh`), #190 (`scuff-rf` port files), #237/#229/#180 (`scuff-integrate` `.SIFlux` integration), #47 (LU-factorized `HMatrix` HDF5 round trip), #234 (`scuff-rf` NULL `FILE*` on unwritable output paths), #218 (1D Ewald `EOpt` overflow for fine 1D periodic fibers), #155 (`scuff-neq` `--DSIPoints`/`--DSIMesh` dispatch + unchecked file opens), #232 (EMTPFT/MomentPFT extinction with multiple incident fields), #115 (`scuff-neq` `--PlotFlux` with `--EMTPFT`), #54 (CRLF input files), #98 (magnetic-dipole point sources in `scuff-scatter`), #117 (`SURFACE_IMPEDANCE` sheets as thermal sources in `scuff-neq`), #171 (`scuff-ldos --HalfSpace --SkipBZIntegration` NaN → exact vs image method), #141 (verified: `scuff-tmatrix` normalization matches analytic Mie), #58 (verified: `--EPFile` vs `--TransFile` consistency), #243 (verified: no NaN anymore, #218's Ewald fixes cured it), #120 (verified: conductor-potential gauge correct; residual midpoint value is physical), #29 (TaylorDuffy: MFIE combination genuinely divergent → clean ErrExit; C[3] typo fixed; absolute Upsilon zero-filter made scale-relative, fixing silent zeroing of PMCHWC/FIBBI terms on sub-30nm panels), #242 (missing cache file no longer warns per the documented contract; errno on real failures; empty-cache preload round trip fixed), #130 (PointSource stabilized small-|kr| Taylor branches + exact finite imaginary self-field at r=r0; verified to 2.2e-15 vs mpmath) |
 
 ---
 
@@ -65,8 +65,8 @@ Document layout: remaining/open issues first (section 1), fixed issues last (sec
 
 #### #247 — Inconsistent polarizability results on different machines using `scuff-static`
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/247>
-- **Summary:** `.pol` output from `scuff-static` differs between two machines with identical inputs.
-- **Repro info:** Issue does not attach the `.scuffgeo`/`.msh` files; likely related to OpenMP reduction order, BLAS/LAPACK differences, or uninitialized memory (worth testing `scuff-static` under ASan/UBSan and `OMP_NUM_THREADS=1` vs `>1`).
+- **Summary:** `.pol` output from `scuff-static` differs between two machines with identical inputs. No upstream comments; never investigated.
+- **Code audit (2026-12-23):** `WritePolarizabilities` (`applications/scuff-static/OutputModules.cc`) is itself deterministic (sequential 3-direction loop, preallocated matrices, every slot written); candidate nondeterminism lives in `AssembleBEMMatrix` (OpenMP reduction order -- per AGENTS.md this can vary run-to-run on the same machine!) and in LAPACK/BLAS `LUSolve` residual sensitivity (different BLAS builds give different roundoff paths). Probe prepared: `scuff-static --polfile` on `tests/unit/TwoOctahedra` at OMP_NUM_THREADS=1,2,4,8,16 x2 runs each, byte/relative-diff comparison + valgrind `--track-origins` uninit check; expect small-thread-count variation at ~1e-12 with zero uninit findings -> classify as floating-point-environment difference (document + regression guard), else real bug to fix.
 
 #### #243 — NaN output for E-field of an infinitely long PEC beam
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/243>
@@ -75,8 +75,8 @@ Document layout: remaining/open issues first (section 1), fixed issues last (sec
 
 #### #208 — Problem with `TransFile` option in `scuff-cas3D`
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/208>
-- **Summary:** Unexpected behavior / errors when using `--TransFile` with `examples/SiliconBeams` in `scuff-cas3D`.
-- **Repro info:** Run `scuff-cas3D` on `examples/SiliconBeams` with `--TransFile` and a single `--Xi`.
+- **Summary:** With `--TransFile`, each Xi step in `scuff-cas3D` took 20–40 min on 20 cores vs 1–2 s without (SiliconBeams 2D-lattice example).
+- **2026-12-23 partial analysis:** the transform loop in `applications/scuff-cas3D/CasimirIntegrand.cc` (CasimirIntegrand) already carries per-(transform,quantity) `XiConverged`/`BZConverged` skip logic on `oc`; the residual per-transform cost is the off-diagonal U-block assembly per transform per Xi. A profiling repro on a reduced silicon-beams mesh (fewer panels + coarse BZ) is the next step; plausible suspects: per-transform `GBarAccelerator` rebuilds, `GetRFMatrix` recomputation, and the dUdXYZT force blocks. Not yet reproduced on `oc` (2019 upstream baseline timings not comparable).
 
 #### #171 — `--HalfSpace` command doesn't work in `scuff-ldos`
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/171>
@@ -95,8 +95,7 @@ Document layout: remaining/open issues first (section 1), fixed issues last (sec
 
 #### #130 — NaN output for E-field of a metallic sphere near a point dipole
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/130>
-- **Summary:** Computing E-field from an electric point dipole 1–10 um from an Al sphere (`R = 10 um`, `Omega = 1`) via `libscuff` returns all NaNs.
-- **Repro info:** Al sphere of radius 10 um, point electric dipole 1–10 um from surface, `Omega = 1`.
+- **Status:** **FIXED (2026-12-23, section 2i).** The reporter's all-NaN arose from evaluating the total field at the source point (`OLoc==SLoc` in their script) where the old `PointSource::GetFields` hit 0/0; but the audit found the direct `exp(ikr)(1-1/z+1/z^2)` assembly catastrophically cancelled near the source (relative error of `Im E` grows ~`(kR)^-2` inward: 6.5e-9 at kR=1e-4, 3.4e-4 at kR=1e-6; full NaN at `r=r0`), degrading near-field DGF/LDOS routes — #57-class). Now Taylor-stabilized (`|z|<0.5` exact series) with the exact finite imaginary self-field returned at `r=r0`; verified ≤2.2e-15 vs 40-digit mpmath; unit test `point source self-field`. End-to-end rerun of the reporter's scenario (their mesh/material, offset observation points): all fields finite.
 
 #### #120 — `scuff-static` returns shifted potentials for parallel-plate capacitor
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/120>
@@ -130,8 +129,7 @@ Document layout: remaining/open issues first (section 1), fixed issues last (sec
 
 #### #29 — Integration of `n x MFIE` singular terms yields NaN
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/29>
-- **Summary:** Singular-integral routines for `n x MFIE` produce NaN on specific triangle configurations on both Linux and Windows.
-- **Repro info:** Test case linked in issue #29 (David Powell's gist).
+- **Status:** **FIXED (2026-12-23, section 2i).** The reported `p=-3` TD_NMULLERC common-edge integral is genuinely logarithmically divergent (innermost-power term 1/(1+n+nOff+p) pole) — the NaN was honest math silently propagated; now a clean ErrExit diagnostic. The rerun exposed two real in-tree defects, fixed: the `TD_NMULLERC` C[3] copy-paste typo, and the absolute 1e-8 Upsilon zero-filter silently zeroing the *in-use* `PMCHWC`/`p=-3` FIBBI coefficients below ~0.03 um panel scales (now scale-relative). Unit test `taylor-duffy issue 29` in the `Geometry` CTest.
 
 #### #24 — `scuff-transmission` aborting on cube-on-film geometry
 - **Link:** <https://github.com/HomerReid/scuff-em/issues/24>
@@ -368,3 +366,29 @@ Full record in [`upstream-issues-batch8-2026-12-22.md`](upstream-issues-batch8-2
   data). Unit test `mutex log`.
 - **Tooling**: `filter-diff-to-db.py` realpath matching for symlinked
   checkouts (commit `d0b89cc5`).
+
+### 2i. Ninth batch (2026-12-23)
+
+Full record in [`upstream-issues-batch9-2026-12-23.md`](upstream-issues-batch9-2026-12-23.md).
+- **#29 fixed** (`da36c323`): TaylorDuffy MFIE NaN diagnosed as genuine
+  divergence (clean ErrExit), `TD_NMULLERC` C[3] typo fixed, Upsilon zero
+  filter made scale-relative (fixes silent zeroing of GCME/FIBBI PMCHWC
+  p=-3 terms on sub-30nm panels — verified scale laws s=1e-4..1e2).
+  `Geometry` unit test part `taylor-duffy issue 29`.
+- **#242 fixed** (`35d55c86`): missing `--Cache` preload file is a silent
+  skip per the documented contract (was a stderr warning on every fresh
+  run); open-failure warnings now carry strerror(errno) (FIPPI + FIBBI,
+  newline fix); empty-cache preload misreported as "insufficient memory"
+  (mallocEC(0)=null) — round trip fixed. Unit test `fippi cache preload`.
+- **#130 fixed** (`7d2b88cc`): `PointSource::GetFields` direct 1/z kernel
+  assembly catastrophically cancelled near the source and NaN'd at
+  r=r0 (the reporter's exact configuration; Homer's 2017 reply confirms
+  the finite-imaginary requirement). Exact-Taylor small-|z| branches +
+  analytic dipole self-field at r=r0 (both types); ≤2.2e-15 vs 40-digit
+  mpmath references; unit test `point source self-field`; end-to-end
+  reporter-scenario rerun: finite fields at all physical points.
+  #57 recheck (DGF vs scattered-field at small z) now unblocked — the
+  direct term is this same machinery.
+- **#243 follow-up** (`5a92174c`): `GFullTwiddle1D` |z|=0 guard — the
+  per-1D-run `error in AmosBessel(K,|z|=0)` log noise eliminated,
+  numbers unchanged (reference-data periodic tests green).
