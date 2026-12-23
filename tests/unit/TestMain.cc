@@ -11,14 +11,17 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <unistd.h>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <memory>
+#include <stdexcept>
 #include <string>
 
 #include "libhrutil.h"
 #include "libhmat.h"
+#include "libscuff.h"
 
 #ifdef HAVE_CONFIG_H
 #  include "config.h"
@@ -596,6 +599,88 @@ void TestHMatrixLUHDF5RoundTrip()
 }
 #endif /* HAVE_HDF5 */
 
+/* RAII redirection of fd 2 into a temp file; content available on Stop(). */
+class StderrCapture
+{
+ public:
+  void Start()
+   { char tmpl[] = "/tmp/scuff-stderr-XXXXXX";
+     int fd = mkstemp(tmpl);
+     if (fd < 0) throw std::runtime_error("mkstemp");
+     Path = tmpl;
+     std::fflush(stderr);
+     Saved = dup(fileno(stderr));
+     dup2(fd, fileno(stderr));
+     ::close(fd);
+   }
+  std::string Stop()
+   { std::fflush(stderr);
+     dup2(Saved, fileno(stderr));
+     ::close(Saved);
+     std::ifstream in(Path);
+     std::string content((std::istreambuf_iterator<char>(in)),
+                          std::istreambuf_iterator<char>());
+     std::filesystem::remove(Path);
+     return content;
+   }
+ private:
+  int Saved = -1;
+  std::string Path{};
+};
+
+/* Upstream issue #242: a --Cache FILE script on a fresh run has no cache
+   file yet; that must be a silent skip, not a stderr "warning". Genuine
+   failures (unreadable existing file, unwritable dump path) still warn,
+   now carrying the errno reason. */
+void TestFIPPICachePreload()
+{
+  namespace fs = std::filesystem;
+  fs::path Dir = fs::temp_directory_path() / "scuff_fippi_cache_test";
+  fs::remove_all(Dir);
+  fs::create_directories(Dir);
+
+  // (1) missing preload file: no exception, no stderr output
+  {
+    StderrCapture Cap; Cap.Start();
+    scuff::PreloadCache((Dir / "does_not_exist.cache").c_str());
+    std::string out = Cap.Stop();
+    CHECK(out.find("warning") == std::string::npos);
+  }
+
+  // (2) valid round trip: store then preload must be silent
+  {
+    StderrCapture Cap; Cap.Start();
+    scuff::StoreCache((Dir / "round.cache").c_str());
+    std::string out1 = Cap.Stop();
+    CHECK(out1.find("warning") == std::string::npos);    CHECK(fs::exists(Dir / "round.cache"));
+    StderrCapture Cap2; Cap2.Start();
+    scuff::PreloadCache((Dir / "round.cache").c_str());
+    std::string out2 = Cap2.Stop();
+    CHECK(out2.find("warning") == std::string::npos);  }
+
+  // (3) garbage file present and readable: must warn on stderr, with the
+  // corruption reason (not silently ignore)
+  {
+    { std::ofstream(Dir / "garbage.cache") << "this is not a FIPPI cache"; }
+    StderrCapture Cap; Cap.Start();
+    scuff::PreloadCache((Dir / "garbage.cache").c_str());
+    std::string out = Cap.Stop();
+    CHECK(out.find("warning") != std::string::npos);
+    CHECK(out.find("garbage.cache") != std::string::npos);  }
+
+  // (4) store into a nonexistent directory: warn with errno reason,
+  // clean return (no crash, no ErrExit)
+  {
+    StderrCapture Cap; Cap.Start();
+    scuff::StoreCache((Dir / "no_such_dir" / "x.cache").c_str());
+    std::string out = Cap.Stop();
+    CHECK(out.find("warning") != std::string::npos);
+    CHECK(out.find("aborting cache dump") != std::string::npos);
+    CHECK(out.find("No such file or directory") != std::string::npos);  }
+
+  fs::remove_all(Dir);
+}
+
 void TestCreateUniqueFile()
 {
   const std::filesystem::path BaseDir =
@@ -662,6 +747,7 @@ int main()
   const TestCase Tests[] = {
     {"path helpers", TestPathHelpers},
     {"create unique file", TestCreateUniqueFile},
+    {"fippi cache preload", TestFIPPICachePreload},
     {"complex parsing", TestComplexParsing},
     {"complex formatting", TestComplexFormatting},
     {"tokenize", TestTokenize},

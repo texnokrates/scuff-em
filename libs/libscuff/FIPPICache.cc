@@ -30,6 +30,7 @@
 #include <string.h>
 #include <string>
 #include <math.h>
+#include <errno.h>
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -231,7 +232,8 @@ void FIPPICache::Store(const char *FileName)
   /*--------------------------------------------------------------*/
   FILE *f=fopen(FileName,"w");
   if (!f)
-   { fprintf(stderr,"warning: could not open file %s (aborting cache dump)...",FileName);
+   { fprintf(stderr,"warning: could not open file %s: %s (aborting cache dump)\n",
+             FileName,strerror(errno));
      return;
    };
   Log("Writing FIPPI cache to file %s...",FileName);
@@ -275,8 +277,18 @@ void FIPPICache::PreLoad(const char *FileName)
   /*--------------------------------------------------------------*/
   FILE *f=fopen(FileName,"r");
   if (!f)
-   { fprintf(stderr,"warning: could not open file %s (skipping cache preload)\n",FileName);
-     Log("Could not open FIPPI cache file %s...",FileName);
+   { // A preload file that does not exist yet is the *normal* first-run
+     // situation for `--Cache FILE` workflows (upstream issue #242: the
+     // "warning" frightened users on every fresh run). Say nothing on
+     // stderr for that case; genuinely unreadable files still warn,
+     // now with the actual errno reason.
+     if (errno == ENOENT)
+      Log("FIPPI cache file %s does not exist (skipping cache preload)",FileName);
+     else
+      { fprintf(stderr,"warning: could not open file %s: %s (skipping cache preload)\n",
+                FileName,strerror(errno));
+        Log("Could not open FIPPI cache file %s: %s...",FileName,strerror(errno));
+      }
      return;
    };
 
@@ -314,9 +326,12 @@ void FIPPICache::PreLoad(const char *FileName)
   /*- the full cache; TODO explore schemes for partial preload.  -*/
   /*--------------------------------------------------------------*/
   unsigned int NumRecords;
-  FIPPICF_Record *Records;
+  FIPPICF_Record *Records=nullptr;
   NumRecords = FileSize / FIPPICF_RECSIZE;
-  if ( ErrMsg==nullptr )
+  // mallocEC() returns null (not an OOM condition) for a zero-size
+  // request: a freshly written cache with no records yet must preload
+  // cleanly as a no-op rather than reporting "insufficient memory".
+  if ( ErrMsg==nullptr && NumRecords > 0 )
    { Records=(FIPPICF_Record *)mallocEC(NumRecords*FIPPICF_RECSIZE);
      if ( !Records)
       ErrMsg="insufficient memory to preload cache";
