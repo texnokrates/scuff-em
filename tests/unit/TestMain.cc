@@ -681,6 +681,59 @@ void TestFIPPICachePreload()
   fs::remove_all(Dir);
 }
 
+/* Upstream issue #130 (and the #57-class symptom): PointSource::GetFields
+   evaluated the e^{ikr}(1 - 1/z + 1/z^2)-type combinations directly, so near
+   the source (|k r| << 1) the finite imaginary dipole self-field was
+   destroyed by catastrophic cancellation, and exactly at the source
+   everything came out NaN although Im E_self = (2/3) k^3 P / (4 pi eps) is
+   finite. Reference values computed with 40-digit mpmath arithmetic
+   (k=1, eps=mu=1, P=zhat, theta=0.9, phi=0.4). */
+void TestPointSourceSelfField()
+{
+  const double X0[3] = {0.0, 0.0, 0.0};
+  const cdouble P[3] = {cdouble(0,0), cdouble(0,0), cdouble(1,0)};
+  const double th = 0.9, ph = 0.4;
+  // Ez and (H_x*Z0/...) table entries: the library reports H in units of
+  // E/Z0 (Hermite convention retained from upstream); the table below
+  // already includes the 1/ZVAC factor and the sign of (rhat x zhat)_x.
+  struct { double R; double ezr, ezi, hxr, hxi; } Ref[] = {
+    {1e-06, 12668483434600732, 0.053051647697289886, -2.147819416604383e-11, 64434582.498170145},
+    {0.0001, 12668483986.176184, 0.053051647611694251, -2.1478194144567782e-09, 6443.4582820310834},
+    {0.01, 12673.999480728295, 0.053050791659575443, -2.147797938487139e-07, 0.64437804146720057},
+    {0.3, 0.6453377089595641, 0.052284620797114968, -6.3856532152584652e-06, 0.0007474358240315707},
+    {0.6, 0.13544309226240794, 0.050024123654484089, -1.2428912703876717e-05, 0.00020836015829973358},
+    {1.0, 0.043887296020335656, 0.044903385576449718, -1.9405678088998971e-05, 8.9033985091788577e-05},
+    {2.5, -0.015084034987319583, 0.013798190356395517, -2.681851019426278e-05, 7.165504394631086e-06},
+  };
+  const double SelfTerm = 0.053051647697298445; // (2/3) k^3/(4 pi), k=1
+
+  PointSource PS(X0, P, LIF_ELECTRIC_DIPOLE);
+  PS.SetFrequencyAndEpsMu(1.0, 1.0, 1.0);
+  for (const auto &r : Ref)
+   {
+     double X[3] = { r.R*std::sin(th)*std::cos(ph), r.R*std::sin(th)*std::sin(ph),
+                     r.R*std::cos(th) };
+     cdouble EH[6];
+     PS.GetFields(X, EH);
+     CHECK(std::abs(EH[2]-cdouble(r.ezr,r.ezi)) <= 1e-12*std::hypot(r.ezr,r.ezi));
+     CHECK(std::abs(EH[3]-cdouble(r.hxr,r.hxi)) <= 1e-12*std::hypot(r.hxr,r.hxi));
+   }
+
+  // exact at the source point: finite imaginary self term, NaN real part
+  cdouble EH0[6];
+  PS.GetFields(X0, EH0);
+  CHECK(std::isnan(std::real(EH0[2])));
+  CHECK(std::abs(std::imag(EH0[2])-SelfTerm) <= 1e-13*SelfTerm);
+  CHECK(std::isnan(std::real(EH0[4]))); // 1/R^2 divergent parts -> NaN
+
+  // magnetic dipole: dual structure, same self limit in H slot
+  PointSource MS(X0, P, LIF_MAGNETIC_DIPOLE);
+  MS.SetFrequencyAndEpsMu(1.0, 1.0, 1.0);
+  MS.GetFields(X0, EH0);
+  CHECK(std::isnan(std::real(EH0[0])));
+  CHECK(std::abs(std::imag(EH0[5])-SelfTerm) <= 1e-13*SelfTerm);
+}
+
 void TestCreateUniqueFile()
 {
   const std::filesystem::path BaseDir =
@@ -748,6 +801,7 @@ int main()
     {"path helpers", TestPathHelpers},
     {"create unique file", TestCreateUniqueFile},
     {"fippi cache preload", TestFIPPICachePreload},
+    {"point source self-field", TestPointSourceSelfField},
     {"complex parsing", TestComplexParsing},
     {"complex formatting", TestComplexFormatting},
     {"tokenize", TestTokenize},

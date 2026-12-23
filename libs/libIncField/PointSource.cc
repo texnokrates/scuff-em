@@ -31,6 +31,7 @@
 #include <stdio.h>
 #include <math.h>
 #include <string.h>
+#include <atomic>
 
 #include "libIncField.h"
 #include "libhrutil.h"
@@ -131,6 +132,36 @@ void PointSource::GetFields(const double X[3], cdouble EH[6])
   RHat[1]=X[1] - X0[1];
   RHat[2]=X[2] - X0[2];
   R=sqrt(  RHat[0]*RHat[0] + RHat[1]*RHat[1] + RHat[2]*RHat[2] );
+
+  cdouble k = Omega*sqrt(Eps*Mu);
+
+  if (R==0.0)
+   { /* Evaluation exactly at the source point (upstream issue #130):
+        the real part of the dipole field diverges as R^-3 with a
+        direction-dependent coefficient, and the R-cross-P parts diverge
+        as R^-2, so those limits do not exist at R=0 (reported as NaN).
+        The imaginary part of the dipole-aligned self term is however
+        finite (HomerReid's 2017 comment on #130 noted the old code lost
+        even this):
+            Im E_self = (2/3) k^3 P / (4 pi eps)   (electric dipole)
+            Im H_self = (2/3) k^3 P / (4 pi mu)    (magnetic dipole)
+        Return NaN + that exact finite imaginary part. */
+     static std::atomic<bool> warned{false};
+     if (!warned.exchange(true))
+      {
+        Warn("PointSource field evaluated exactly at the source point: "
+             "divergent parts reported as NaN, finite imaginary self "
+             "term reported exactly");
+      }
+     double nan=NAN;
+     cdouble q = (2.0/3.0)*k*k*k/(4.0*M_PI*(Type==LIF_ELECTRIC_DIPOLE?Eps:Mu));
+     for(int i=0;i<3;i++)
+      { EH[i]   = cdouble(nan, Type==LIF_ELECTRIC_DIPOLE ? real(q*P[i]) : nan);
+        EH[3+i] = cdouble(nan, Type==LIF_MAGNETIC_DIPOLE ? real(q*P[i]) : nan);
+      };
+     return;
+   };
+
   RHat[0]/=R;
   RHat[1]/=R;
   RHat[2]/=R;
@@ -140,43 +171,76 @@ void PointSource::GetFields(const double X[3], cdouble EH[6])
   RCrossP[0]= RHat[1]*P[2] - RHat[2]*P[1];
   RCrossP[1]= RHat[2]*P[0] - RHat[0]*P[2];
   RCrossP[2]= RHat[0]*P[1] - RHat[1]*P[0];
-  
-  cdouble k      = Omega*sqrt(Eps*Mu);
-  cdouble ikr    = II*k*R;
-  cdouble ikr2   = ikr*ikr;
-  cdouble ExpFac = k*k*exp(ikr) / (4.0*M_PI*R);
 
-  cdouble Z      = ZVAC*sqrt(Mu/Eps);
+  cdouble Z    = ZVAC*sqrt(Mu/Eps);
+  cdouble base = k*k / (4.0*M_PI*R);
 
-  /* compute the various scalar quantities in the point source formulae */
-  cdouble Term1=  1.0 - 1.0/ikr + 1.0/ikr2; 
-  cdouble Term2= (-1.0 + 3.0/ikr - 3.0/ikr2) * PDotR; 
-  cdouble Term3= (1.0 - 1.0/ikr);
+  /***************************************************************/
+  /* numerically stable evaluation of the three dimensionless    */
+  /* kernel combinations (upstream issues #130, #57):            */
+  /*   F(z) = e^z (1 - 1/z + 1/z^2)                             */
+  /*   G(z) = e^z (-1 + 3/z - 3/z^2)                            */
+  /*   H(z) = e^z (1 - 1/z)          ,   z = i k R.             */
+  /* Direct evaluation cancels O(z^-2) and O(z^-1) intermediates*/
+  /* against each other to leave O(1) and O(z) results, losing  */
+  /* ~ 3*log10(1/|z|) digits; near the source (or in the        */
+  /* quasi-static limit) this destroyed e.g. Im F = (2/3)z +    */
+  /* O(z^3). For |z| < 1/2 we instead use the exact Taylor      */
+  /* series of the entire remainders,                             */
+  /*   F =  1/z^2 + sum_{m>=0} ((m+1)^2 / (m+2)!) z^m          */
+  /*   G = -3/z^2 + sum_{m>=0} ((1-m^2)  / (m+2)!) z^m          */
+  /*   H = -1/z   + sum_{m>=0} ((m+1)    / (m+2)!) z^{m+1}      */
+  /* from expanding (z^2-z+1)e^z, (-z^2+3z-3)e^z, (z-1)e^z.     */
+  /* Outside that radius the direct expressions lose < ~1e-14.  */
+  /***************************************************************/
+  cdouble z = II*k*R;
+  cdouble F, G, H;
+  if ( abs(z) < 0.5 )
+   { cdouble Fs=0.0, Gs=0.0, Hs=0.0, zp=1.0;
+     double ifact=0.5; // 1/(m+2)!
+     for(int m=0; m<24; m++)
+      { int mp1=m+1;
+        Fs += (double)(mp1*mp1)*ifact*zp;
+        Gs += (double)(1-m*m )*ifact*zp;
+        Hs += (double)( mp1  )*ifact*zp;
+        zp *= z;
+        ifact /= (double)(m+3);
+      };
+     F = 1.0/(z*z) + Fs;
+     G = -3.0/(z*z) + Gs;
+     H = -1.0/z + z*Hs;
+   }
+  else
+   { cdouble ekr=exp(z);
+     F = ekr*( 1.0 - 1.0/z + 1.0/(z*z) );
+     G = ekr*(-1.0 + 3.0/z - 3.0/(z*z) );
+     H = ekr*( 1.0 - 1.0/z );
+   };
 
   /* now assemble everything based on source type */
   if ( Type == LIF_ELECTRIC_DIPOLE )
-   { 
-     ExpFac /= Eps;
+   {
+     base /= Eps;
 
-     EH[0]=ExpFac*( Term1*P[0] + Term2*RHat[0] );
-     EH[1]=ExpFac*( Term1*P[1] + Term2*RHat[1] );
-     EH[2]=ExpFac*( Term1*P[2] + Term2*RHat[2] );
+     EH[0]=base*( F*P[0] + G*PDotR*RHat[0] );
+     EH[1]=base*( F*P[1] + G*PDotR*RHat[1] );
+     EH[2]=base*( F*P[2] + G*PDotR*RHat[2] );
 
-     EH[3]=ExpFac*Term3*RCrossP[0] / Z;
-     EH[4]=ExpFac*Term3*RCrossP[1] / Z;
-     EH[5]=ExpFac*Term3*RCrossP[2] / Z;
+     EH[3]=base*H*RCrossP[0] / Z;
+     EH[4]=base*H*RCrossP[1] / Z;
+     EH[5]=base*H*RCrossP[2] / Z;
    }
   else // ( Type == LIF_MAGNETIC_DIPOLE )
-   { 
-     ExpFac /= Mu;
+   {
+     base /= Mu;
 
-     EH[0]=-1.0*Z*ExpFac*Term3*RCrossP[0];
-     EH[1]=-1.0*Z*ExpFac*Term3*RCrossP[1];
-     EH[2]=-1.0*Z*ExpFac*Term3*RCrossP[2];
+     EH[0]=-1.0*Z*base*H*RCrossP[0];
+     EH[1]=-1.0*Z*base*H*RCrossP[1];
+     EH[2]=-1.0*Z*base*H*RCrossP[2];
 
-     EH[3]=ExpFac*( Term1*P[0] + Term2*RHat[0] );
-     EH[4]=ExpFac*( Term1*P[1] + Term2*RHat[1] );
-     EH[5]=ExpFac*( Term1*P[2] + Term2*RHat[2] );
+     EH[3]=base*( F*P[0] + G*PDotR*RHat[0] );
+     EH[4]=base*( F*P[1] + G*PDotR*RHat[1] );
+     EH[5]=base*( F*P[2] + G*PDotR*RHat[2] );
    };
 
 }
