@@ -390,6 +390,12 @@ workstations. Recorded in `local/malakiitti/`.
   build-min suite in `min4.log` at moderate load the previous hour) ->
   classified environmental, budget raised to 1800 s
   (`tests/CMakeLists.txt`).
+- FINAL SEALED SWEEP (all batch-9/10 work, 32 tests incl. ScuffCaspol):
+  plain `build13.log` **32/32**, ASan `build-min` `min8.log` **32/32**;
+  ASan `build-full` `asan12.log` 31/32 + `ScuffCaspol` re-run
+  `caspol1.log` **Passed** (the single miss was the stale pre-bump 1800 s
+  budget under load; measured 792 s on a quieter box -> budget now 3600 s
+  in-tree). Net: all trees fully green on the final code.
 - `build/` (plain RelWithDebInfo): full CTest 30/30 green twice
   (logs `build/ctestlogs/ctest_build3*`-era run and final `build5.log`,
   the latter including the #57 warning code, Geometry empty-lattice
