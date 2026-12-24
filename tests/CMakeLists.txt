@@ -404,6 +404,19 @@ if(BUILD_TESTING)
     # (2026-12-24, build-full): budget raised.
     set_tests_properties(ScuffTransmission PROPERTIES TIMEOUT 1800)
 
+    # Regression test for scuff-caspol geometry-file two-point DGF path
+    # (upstream issue #223): named singular error on the reporter's open
+    # plate; finite .byXi on a closed box plate.
+    add_test(NAME ScuffCaspol
+      COMMAND "${CMAKE_COMMAND}" -E env
+        "OMP_NUM_THREADS=${SCUFF_TEST_OMP_THREADS}"
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/TestScuffCaspol.py"
+        "$<TARGET_FILE:scuff-caspol>"
+        "${CMAKE_CURRENT_SOURCE_DIR}"
+    )
+    set_tests_properties(ScuffCaspol PROPERTIES TIMEOUT 1800)
+
     # Regression test for the scuff-static parallel-plate constant
     # potential offset (upstream issue #120) on the reporter's mesh.
     add_test(NAME ScuffStaticPlates
