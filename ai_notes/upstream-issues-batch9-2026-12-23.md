@@ -318,7 +318,9 @@ instead of `received signal 8`; contact micro-geometry (two coincident
 octahedra, SCUFF_ABORT_ON_FPE=1) exits the same clean error; legitimate
 touching-interface MMJ model (ScuffNEQMMJ) and the full NEQ/flux suites
 do not trigger the guard; tidy clean; plain/ASan sweeps as per the
-Verification section (build9/asan10/min6 logs).
+Verification section: asan10 (8 targeted sanitizer tests incl. MMJ)
+**8/8**, min6 **2/2**, and the final lock-down plain suite
+`build10.log` **31/31** after the last test-tolerance stabilization.
 
 Residual (deferred): reporter's mesh would additionally need its
 duplicate/zero triangles removed for ANY computation -- the new read
