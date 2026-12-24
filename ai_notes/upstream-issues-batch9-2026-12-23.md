@@ -327,6 +327,22 @@ duplicate/zero triangles removed for ANY computation -- the new read
 diagnostics point them out; a fully clean run of their antenna model
 requires fixing their mesh, which is a modeling issue, not a code one.
 
+## #219 (+ #155 tail) -- last stale CLI flags in the docs removed
+
+Issue #219 (2020) reported the SiO2Spheres example RunScript failing on
+the long-removed `--Power --ZForce` scuff-neq flags; the #155 batch had
+already fixed the example scripts (now `.args` files). A repo-wide sweep
+found one remaining instance of the same rot:
+`doc/docs/examples/TipSubstrate/TipSubstrate.md` still instructed
+`scuff-neq ... --Power --ZForce`. Replaced with `--EMTPFT` (all SIFlux
+quantities including force columns are computed by default since the
+2017 CLI change). Verified the corrected command end-to-end with the
+example's own assets (meshes regenerated from the shipped .geo files,
+material substituted inline since the Krueger SiO2 matprop file lives in
+the separate scuff-em-materials distribution): clean run, 25 SIFlux
+rows, zero NaN. No other `--Power/--ZForce` instances remain outside
+scuff-cas3D/scuff-caspol where `--ZForce` is still a valid option.
+
 ## Machine finding — LSan unusable on `malakiitti` (yama ptrace_scope=2)
 
 A first unguarded full ASan CTest run reported 30/30 "failures" whose

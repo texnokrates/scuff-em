@@ -58,7 +58,7 @@ ARGS="${ARGS} --geometry ../TipSubstrate_Fine.scuffgeo"
 ARGS="${ARGS} --TransFile ../TipSubstrate.trans"
 ARGS="${ARGS} --Omega 0.7"
 ARGS="${ARGS} --EPFile ../EPFile"
-ARGS="${ARGS} --Power --ZForce"
+ARGS="${ARGS} --EMTPFT"
 
 scuff-neq ${ARGS}
 ````
