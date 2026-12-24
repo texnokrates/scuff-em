@@ -34,6 +34,8 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <algorithm>
+#include <tuple>
 
 #include <libhrutil.h>
 
@@ -445,6 +447,71 @@ char *RWGSurface::InitRWGSurface(dVec VertexCoordinates, iVec PanelVertexIndices
                                    PanelVertexIndices[3*np+1],
                                    PanelVertexIndices[3*np+2],
                                    np);
+
+  /* Upstream issue #139: zero-area panels (collapsed by vertex welding of
+     an out-of-units mesh, duplicated elements, ...) silently poison every
+     panel-pair kernel: the FIPPI/Taylor-Duffy cubatures divide by the panel
+     size and yield SIGFPE or NaN avalanches. Diagnose at read time instead,
+     naming the surface and the offending panels. */
+  {
+    int NumDegenerate=0, FirstDegenerate=-1;
+    for(int np=0; np<NumPanels; np++)
+     if ( !(Panels[np]->Area > 0.0) ) // catches zero and nonfinite
+      { if (FirstDegenerate < 0) FirstDegenerate=np;
+        NumDegenerate++; };
+    if (NumDegenerate > 0)
+     { RWGPanel *P0=Panels[FirstDegenerate];
+       ErrExit("surface %s (mesh %s): %i of %i panels have zero or nonfinite"
+               " area (first: panel %i, vertices %i %i %i at %g %g %g);"
+               " the mesh is degenerate -- typically a length-unit mismatch"
+               " (default unit is microns) welding distinct vertices"
+               " together, or duplicated elements",
+               Label ? Label : "unnamed",
+               MeshFileName ? MeshFileName : "?",
+               NumDegenerate, NumPanels, FirstDegenerate,
+               P0->VI[0], P0->VI[1], P0->VI[2],
+               Vertices[3*P0->VI[0]], Vertices[3*P0->VI[0]+1],
+               Vertices[3*P0->VI[0]+2]);
+     };
+  }
+
+  /* Upstream issue #139, second failure mode: mesh files that
+     contain duplicated surface elements (pygmsh-generated meshes
+     with coincident interfaces, or zero-area triangles that become
+     exact duplicates after vertex welding) produce coincident panel
+     pairs whose separation vanishes identically; the FIPPI cubature
+     integrands then divide by that separation (SIGFPE under
+     SCUFF_ABORT_ON_FPE, NaN avalanches otherwise). Detect duplicate
+     vertex-index triples at read time and abort with a named
+     diagnostic. (Coincident panels arising from *distinct* SURFACE
+     clauses, e.g. stacked films, are unaffected: this check is
+     per-surface.) */
+  {
+    struct TriKey { int a,b,c;
+      bool operator<(const TriKey &o) const
+       { return std::tie(a,b,c) < std::tie(o.a,o.b,o.c); } };
+    std::vector<TriKey> tris;
+    tris.reserve(NumPanels);
+    for(int np=0; np<NumPanels; np++)
+     { RWGPanel *P=Panels[np];
+       int v[3]={ P->VI[0], P->VI[1], P->VI[2] };
+       std::sort(v, v+3);
+       tris.push_back({v[0],v[1],v[2]}); }
+    std::sort(tris.begin(), tris.end());
+    int FirstDup=-1, NumDup=0;
+    for(int n=1; n<NumPanels; n++)
+     if (!(tris[n] < tris[n-1]) && !(tris[n-1] < tris[n]))
+      { if (FirstDup < 0) FirstDup=n;
+        NumDup++; };
+    if (NumDup > 0)
+     ErrExit("surface %s (mesh %s): %i duplicated mesh elements (first:"
+             " vertices %i %i %i): coincident panels make the panel-pair"
+             " singular integrals ill-defined (upstream issue #139 FPE/NaN"
+             " avalanche); remove the duplicate elements from the mesh",
+             Label ? Label : "unnamed",
+             MeshFileName ? MeshFileName : "?",
+             NumDup, tris[FirstDup].a, tris[FirstDup].b, tris[FirstDup].c);
+  }
 
   /*------------------------------------------------------------*/
   /*- note: the 'OTGT' parameter to this function is distinct   */

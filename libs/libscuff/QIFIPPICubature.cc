@@ -226,6 +226,13 @@ void CFDIntegrand3D(unsigned ndim, const double *x, void *params,
      BPdY  += BP[Mu]*Y[Mu];
      Y2    += Y[Mu]*Y[Mu];
    };
+  if (a2 == 0.0)
+   { // zero-area panel P (defense in depth: RWGSurface now rejects these
+     // at read time; all integrals over a degenerate panel vanish, so
+     // zero is the exact value and we avoid the 1/a2 SIGFPE/NaN)
+     for(unsigned n=0; n<fdim; n++) fval[n]=0.0;
+     return;
+   };
   a=sqrt(a2);
   a3=a*a2;
   vp0=-BPdY/a2;
@@ -245,7 +252,13 @@ void CFDIntegrand3D(unsigned ndim, const double *x, void *params,
      double S1, S2, LogFac, Sum, Sum3, Sum4;
      S1=sqrt( b2 + vp02 );
      S2=sqrt( b2 + (vp0+up)*(vp0+up) );
-     LogFac=log( (S2 + (up+vp0)) / (S1 + vp0) );
+     // (S2+A)/(S1+vp0) evaluated via the conjugate (S1+vp0)(S1-vp0)=b2:
+     // the direct quotient suffers catastrophic cancellation (and a
+     // SIGFPE division-by-zero under SCUFF_ABORT_ON_FPE) when vp0<0
+     // and b2 is small, i.e. near-coplanar panel pairs with the other
+     // panel's plane behind the integration start point. Upstream
+     // issue #139's antenna mesh hits exactly this regime.
+     LogFac=log( (S2 + (up+vp0)) * (S1 - vp0) / b2 );
      Sum=vp0+up;
      Sum3=Sum*Sum*Sum;
      Sum4=Sum3*Sum;
@@ -258,6 +271,25 @@ void CFDIntegrand3D(unsigned ndim, const double *x, void *params,
      vpR1Int   = -vp0*OneR1Int + u*a*(S2*S2*S2 - S1*S1*S1) / 3.0;
      OneR2Int  = u*a2*( (Sum3-vp03)/3.0 + up*b2 );
      vpR2Int   = -vp0*OneR2Int + u*a2*( (Sum4-vp04)/4.0 + up*(vp0 + 0.5*up)*b2 );
+   }
+  else if (vp0*(vp0+up) <= 0.0)
+   { // The line of integration touches or crosses the other panel's
+     // plane (endpoint or interior pole):
+     // the 1/R-type integrals are genuinely divergent (improper
+     // integrals ~ int dx/x^3). Upstream this produced SIGFPE under
+     // SCUFF_ABORT_ON_FPE / silent NaN avalanches (issue #139: a
+     // pygmsh-generated antenna mesh whose two halves share coincident
+     // coplanar interface facets across distinct SURFACE clauses).
+     // Report NaN without raising the FP exception, and say so once.
+     // Returning NaN would merely move the FP exception downstream
+     // (hcubature's error bookkeeping traps under SCUFF_ABORT_ON_FPE
+     // too), so abort with the actionable message instead: this is a
+     // geometric modeling error, not a tolerable numerical regime.
+     ErrExit("coincident (contacting) panels detected in QIFIPPI cubature:"
+             " distinct surfaces share coplanar touching panels, making the"
+             " singular panel-pair integrals divergent (upstream issue #139)."
+             " Merge touching interfaces into a single surface, or open a"
+             " mesh gap, to fix the model.");
    }
   else // b is close to zero
    {

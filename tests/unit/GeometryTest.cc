@@ -147,6 +147,48 @@ void TestEmptyLatticeGeometry()
   }
 }
 
+void TestDegenerateMeshGuards()
+{
+  /* Upstream issue #139 robustness: zero-area panels and duplicated mesh
+     elements must be diagnosed at mesh read, before the singular panel-pair
+     kernels divide by zero (SIGFPE under SCUFF_ABORT_ON_FPE, NaN otherwise,
+     on the reporter's pygmsh mesh). */
+  const char *MSH_HEAD =
+    "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$Nodes\n4\n"
+    "1 0 0 0\n2 1 0 0\n3 2 0 0\n4 0 1 0\n$EndNodes\n$Elements\n";
+  const char *MSH_TAIL = "$EndElements\n";
+
+  auto write_geo = [](const char *mshname)
+   { std::FILE *g = std::fopen("degchk.scuffgeo", "w");
+     CHECK(g != nullptr);
+     std::fprintf(g, "OBJECT O\n\tMESHFILE %s\n\tMATERIAL PEC\nENDOBJECT\n",
+                  mshname);
+     std::fclose(g); };
+
+  // (1) exactly-zero-area panel (collinear distinct vertices)
+  {
+    std::FILE *m = std::fopen("deg_zero.msh", "w");
+    std::fputs(MSH_HEAD, m);
+    std::fputs("2\n1 2 2 1 1 1 2 3\n2 2 2 1 1 1 1 2 4\n", m);
+    std::fputs(MSH_TAIL, m); std::fclose(m);
+    write_geo("deg_zero.msh");
+    // panel 1 is collinear (zero area); panel 2 is a valid triangle
+    CHECK(ExpectErrExit([&]() { RWGGeometry G("degchk.scuffgeo"); },
+                        "zero or nonfinite"));
+  }
+  // (2) duplicate (nonzero-area) elements, no zero-area panels
+  {
+    std::FILE *m = std::fopen("deg_dup.msh", "w");
+    std::fputs("$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$Nodes\n3\n"
+               "1 0 0 0\n2 1 0 0\n3 0 1 0\n$EndNodes\n$Elements\n", m);
+    std::fputs("2\n1 2 2 1 1 1 2 3\n2 2 2 1 1 1 2 3\n", m);
+    std::fputs(MSH_TAIL, m); std::fclose(m);
+    write_geo("deg_dup.msh");
+    CHECK(ExpectErrExit([&]() { RWGGeometry G("degchk.scuffgeo"); },
+                        "duplicated mesh elements"));
+  }
+}
+
 void TestPeriodicNullKBlochGuards()
 {
   /* Regression test for upstream #217: calling AssembleBEMMatrixBlock or
@@ -615,6 +657,7 @@ int main()
   TestSingleSurfaceDestructor();
   TestMatedSurfacesDestructor();
   TestEmptyLatticeGeometry();
+  TestDegenerateMeshGuards();
   TestPeriodicNullKBlochGuards();
   TestTaylorDuffyIssue29();
   TestBZIntegration();
