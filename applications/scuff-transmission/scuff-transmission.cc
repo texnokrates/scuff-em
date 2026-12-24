@@ -23,6 +23,7 @@
  *
  * homer reid            -- 9/2012
  */
+#include <cmath>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -206,8 +207,13 @@ int main(int argc, char *argv[])
   double ThetaMin=0.0;
   double ThetaMax=0.0;
   int ThetaPoints=25;
-  double ZAbove=2.0;
-  double ZBelow=-1.0;
+  // Flux monitor planes; default = one free-space wavelength above and
+  // below the scatterer bounding box, set per frequency in the Omega loop
+  // (upstream issue #64: the historical fixed ZAbove=2.0 / ZBelow=-1.0
+  // planes frequently landed inside the evanescent near field, where the
+  // plane-integrated Poynting flux carries reactive cross terms and the
+  // reported "transmittance/reflectance" turn unphysical).
+  double ZAbove=std::nan(""), ZBelow=std::nan("");
   int NQPoints=0;
   std::string FileBase;
   bool FromAbove=false;
@@ -230,8 +236,8 @@ int main(int argc, char *argv[])
   App.add_option("--ThetaMin", ThetaMin, "minimum incident angle in degrees")->take_last();
   App.add_option("--ThetaMax", ThetaMax, "maximum incident angle in degrees")->take_last();
   App.add_option("--ThetaPoints", ThetaPoints, "number of incident angles")->take_last();
-  App.add_option("--ZAbove", ZAbove, "Z-coordinate of upper integration plane")->take_last();
-  App.add_option("--ZBelow", ZBelow, "Z-coordinate of lower integration plane")->take_last();
+  App.add_option("--ZAbove", ZAbove, "Z-coordinate of upper flux monitor plane (default: bounding box + one wavelength)")->take_last();
+  App.add_option("--ZBelow", ZBelow, "Z-coordinate of lower flux monitor plane (default: bounding box - one wavelength)")->take_last();
   App.add_option("--NQPoints", NQPoints,
                  "number of quadrature points per dimension")->take_last();
   App.add_option("--FileBase", FileBase, "base file name for output files")->take_last();
@@ -344,6 +350,13 @@ int main(int argc, char *argv[])
   /*******************************************************************/
   /* loop over frequencies and incident angles   *********************/
   /*******************************************************************/
+  // geometry z-extent for default monitor-plane placement (issue #64)
+  double GeoZMax = -1.0e300, GeoZMin = +1.0e300;
+  for(int ns=0; ns<G->NumSurfaces; ns++)
+   { GeoZMax = std::max(GeoZMax, G->Surfaces[ns]->RMax[2]);
+     GeoZMin = std::min(GeoZMin, G->Surfaces[ns]->RMin[2]); }
+  if (GeoZMax < GeoZMin) { GeoZMax = 0.0; GeoZMin = 0.0; }
+
   for(int nOmega=0; nOmega<OmegaVector->N; nOmega++)
    for(int nTheta=0; nTheta<ThetaVector->N; nTheta++)
     {
@@ -355,6 +368,10 @@ int main(int argc, char *argv[])
       double SinTheta=sin(Theta);
       double CosTheta=cos(Theta);
       Log("Solving the scattering problem at (Omega,Theta)=(%g,%g)",real(Omega),Theta*RAD2DEG);
+      double OmegaAbs = std::abs(Omega);
+      double LambdaEff = (OmegaAbs > 0.0) ? 2.0*M_PI/OmegaAbs : 1.0;
+      double ZAu = std::isnan(ZAbove) ? GeoZMax + LambdaEff : ZAbove;
+      double ZBu = std::isnan(ZBelow) ? GeoZMin - LambdaEff : ZBelow;
 
       UpdateStandardPWs(Omega, Theta, FromAbove, SourceMP, DestMP,
                         IncidentPW, ReflectedPW, TransmittedPW);
@@ -400,7 +417,7 @@ int main(int argc, char *argv[])
 
          double Flux[NUMREGIONS];
          GetFlux(G.get(), &PW, KN.get(), Omega, kBloch, NQPoints,
-                 ZAbove, ZBelow, FromAbove,
+                 ZAu, ZBu, FromAbove,
                  ReflectedPW, TransmittedPW,
                  Flux, tIntegral[IncPol], rIntegral[IncPol]);
          UpperFluxRatio[IncPol] = Flux[REGION_UPPER];

@@ -14,9 +14,10 @@
 #   - vanishing cross-polarization at normal incidence on the square
 #     lattice,
 #   - all output columns finite.
-# Also guards the region-declaration error path (implicit 'Exterior'
-# convention) that currently aborts with the GBar diagnostic added in
-# batch 9.
+# Part 2 (issue #64): free-standing Ge nanodisk array; monitors now auto-
+# place one wavelength beyond the bounding box, calibrated with a
+# near-invisible disk and asserted energy-physical (T,R in [0,1] within
+# tolerance, T+R <= 1+tol) at Lambda = 8, 10 um on a 12 um pitch.
 
 import math
 import os
@@ -99,7 +100,57 @@ def main():
             # cross-polarized amplitudes vanish
             check(abs(x1) < 0.05 and abs(x2) < 0.05,
                   f"unexpected cross-polarization {x1},{x2}")
-    print("PASSED: scuff-transmission cube-on-film regression (upstream #24)")
+    # ---- part 2 (upstream issue #64): free-standing Ge nanodisk array,
+    # unphysical T/R caused by near-field monitor planes. Defaults now
+    # place the flux monitors one free-space wavelength beyond the
+    # geometry bounding box: assert energy-physical fluxes (T,R within
+    # [0,1], T+R <= 1+tol) away from Rayleigh anomalies, plus a
+    # near-invisible-disk calibration (T=1, R=0 to 3e-3).
+    with tempfile.TemporaryDirectory(prefix="scuff-transmission-64-") as tmp:
+        src = os.path.join(tdir, "GeDiskArray.msh")
+        check(os.path.exists(src), "missing vendored GeDiskArray.msh")
+        with open(src) as fin, open(os.path.join(tmp, "disk.msh"), "w") as fout:
+            fout.write(fin.read())
+        geo = ("LATTICE\n\tVECTOR 12 0\n\tVECTOR 0 12\nENDLATTICE\n\n"
+               "REGION Exterior MATERIAL VACUUM\n"
+               "REGION Disk     MATERIAL %s\n\n"
+               "SURFACE DiskSurface\n\tMESHFILE disk.msh\n"
+               "\tREGIONS Exterior Disk\nENDSURFACE\n")
+
+        def run_disks(mat, base):
+            with open(os.path.join(tmp, "d.scuffgeo"), "w") as f:
+                f.write(geo % mat)
+            with open(os.path.join(tmp, "Ls.txt"), "w") as f:
+                f.write("8.0\n10.0\n")
+            cmd = [scuff_trans, "--geometry", "d.scuffgeo",
+                   "--LambdaFile", "Ls.txt", "--FileBase", base]
+            proc = subprocess.run(cmd, cwd=tmp, env=env,
+                                  capture_output=True, text=True)
+            check(proc.returncode == 0,
+                  f"scuff-transmission disk run failed: {proc.stderr[-300:]}")
+            rows = []
+            with open(os.path.join(tmp, f"{base}.transmission")) as f:
+                for line in f:
+                    line = line.strip()
+                    if line and not line.startswith("#"):
+                        rows.append([float(x) for x in line.split()])
+            return rows
+
+        # calibration: index-matched disk = vacuum
+        for row in run_disks("CONST_EPS_1.000001", "clear"):
+            t = row[2]
+            r = row[3] + 1.0
+            check(abs(t - 1.0) < 3e-3 and abs(r) < 3e-3,
+                  f"monitor-plane calibration off: T={t} R={r}")
+
+        for row in run_disks("CONST_EPS_16.8+0.01i", "ge"):
+            t, r = row[2], row[3] + 1.0
+            check(all(math.isfinite(x) for x in row), "non-finite column")
+            check(-1e-3 <= t <= 1.0 + 2e-2, f"unphysical transmission T={t}")
+            check(-1e-3 <= r <= 1.0 + 2e-2, f"unphysical reflection R={r}")
+            check(t + r <= 1.0 + 2e-2,
+                  f"energy violation T+R={t + r:.4f} for a passive array")
+    print("PASSED: scuff-transmission regressions (upstream #24, #64)")
     return 0
 
 
