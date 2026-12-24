@@ -280,6 +280,51 @@ ErrExits naming the region and pointing at the 'Exterior' convention.
 the trigger is solely the region misdeclaration, not the touching
 geometry.)
 
+## #139 -- SIGFPE/NaN avalanche for MMJ-like antenna scattering -- REPRODUCED (reporter's original files), root-caused, made a clean error
+
+Reporter's Dropbox zip still live: `antenna.{geo,msh,scuffgeo}` (2017,
+pygmsh-generated) ran verbatim on this branch reproduced the exact
+2017 stack: SIGFPE (signal 8) with SCUFF_ABORT_ON_FPE=1 inside
+`CFDIntegrand3D` (QIFIPPI cubature, GetEdgeEdgeInteractions path).
+Root causes (layered):
+- The mesh has 11 exactly-zero-area triangles (pygmsh mm-units: scuff
+  welds 331 vertices -> face duplicates) AND, structurally, the two
+  antenna halves (SURFACE A vs E etc.) place coplanar face-to-face
+  touching panels across distinct surfaces in the feed gap. The
+  endpoint/interior-pole singular integrals of such pairs are
+  genuinely divergent -- the 2015-era crash and the all-NaN output
+  were the honest math surfacing as raw FP exceptions.
+- The crash site itself: `LogFac=log((S2+A)/(S1+vp0))` lost the
+  division to catastrophic cancellation (S1+vp0 -> 0 by cancellation
+  while b2>0): rewritten in the conjugate-stable form
+  `log((S2+A)(S1-vp0)/b2)` (identity (S1+vp0)(S1-vp0)=b2), which is
+  also ~1e-16-accurate where the old form had a few digits.
+
+Hardening (this batch):
+- `RWGSurface` read time: zero/nonfinite-area panels and duplicated
+  element triples (after welding) now abort with per-surface named
+  diagnostics (`unit test TestDegenerateMeshGuards` cases in
+  `Geometry`).
+- `CFDIntegrand3D`: exact zero-area panel P -> zero output (defense
+  in depth); endpoint/interior pole of the near-coplanar branch
+  (`vp0*(vp0+up) <= 0`, b2<=1e-10) -> clean `ErrExit` naming the
+  modeling fix (merge touching interfaces / open a gap). Returning
+  NaN there was tested and rejected: hcubature's own bookkeeping
+  then traps under FE_INVALID, so an explicit controlled error is
+  the only trap-safe honest outcome.
+Verified: reporter's exact command now exits `error: coincident
+(contacting) panels detected in QIFIPPI cubature: ... (issue #139)`
+instead of `received signal 8`; contact micro-geometry (two coincident
+octahedra, SCUFF_ABORT_ON_FPE=1) exits the same clean error; legitimate
+touching-interface MMJ model (ScuffNEQMMJ) and the full NEQ/flux suites
+do not trigger the guard; tidy clean; plain/ASan sweeps as per the
+Verification section (build9/asan10/min6 logs).
+
+Residual (deferred): reporter's mesh would additionally need its
+duplicate/zero triangles removed for ANY computation -- the new read
+diagnostics point them out; a fully clean run of their antenna model
+requires fixing their mesh, which is a modeling issue, not a code one.
+
 ## Machine finding — LSan unusable on `malakiitti` (yama ptrace_scope=2)
 
 A first unguarded full ASan CTest run reported 30/30 "failures" whose
