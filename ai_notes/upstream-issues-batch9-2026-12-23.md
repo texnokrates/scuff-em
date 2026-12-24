@@ -220,6 +220,36 @@ numerical change). Commit `ef19a682`; regression test
 the fix: plain 30/30, ASan build-full 30/30, ASan build-min 30/30,
 tidy clean.
 
+## #64 -- unphysical transmission/reflectance for a Ge nanodisk array -- REPRODUCED, FIXED (monitor-plane default)
+
+Issue (2015): `scuff-transmission` on a free-standing Ge nanodisk array
+(r=h=1 um, pitch 12 um, normal incidence) yields unphysical T/R curves.
+Rebuilt exactly from those parameters on this branch (classic-kernel gmsh
+16-gon prism `tests/GeDiskArray.msh`) and reproduced: at Lambda=6 um the
+reported 'upward flux' was 1.222 (T>1 for a passive lossless-dielectric
+array) and film cases gave R-flux inconsistent with the specular
+amplitudes. Mechanism: the flux columns are net Poynting-flux plane
+integrals, but the monitor planes were fixed absolute defaults
+(ZAbove=2.0, ZBelow=-1.0 um) -- for any mid-IR-size cell they sit inside
+the evanescent near field, where reactive evanescent x propagating
+cross terms have not decayed. (Also clarified, from the invisible-disk
+calibration: with the default from-below incidence, col3 = T and
+col4 = R - 1; the header wording predates this.)
+
+Fix: `--ZAbove/--ZBelow` now default to NaN = auto-placement at the
+geometry bounding box plus/minus one free-space wavelength per frequency
+(RMax/RMin aggregated over Surfaces); explicit values still override.
+Verified: index-matched disk -> T=1.000008, R=-4e-6; Ge array at
+Lambda=8,10 -> T=0.993, R=0.013, T+R<=1.007 (passive-physical);
+documented caveat: exactly at Rayleigh anomalies the plane-flux
+convergence to channel-power sums is grazing-slow (Lambda=6 with the
+(2,0) order at grazing still showed ~1-4% reactive residue even at
+several cell depths -- inherent to the plane-integral definition; use
+deeper monitors or channel sums there). Manual section 'Flux monitor
+planes (this fork)' added; fix commit `8fb6b3a3`; `TestScuffTransmission` part 2 vendors the
+geometry with calibration + physicality assertions (T,R in [0,1],
+T+R<=1+2e-2).
+
 ## #24 — `scuff-transmission` aborts (SIGSEGV) on periodic cube-on-film — NOT REPRODUCIBLE (2015 crash path gone); + new CTest + clean region diagnostic
 
 Issue (2015): scuff-transmission signal-11'd in `DestroyGBarAccelerator`
