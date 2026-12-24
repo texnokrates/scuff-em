@@ -250,6 +250,11 @@ planes (this fork)' added; fix commit `8fb6b3a3`; `TestScuffTransmission` part 2
 geometry with calibration + physicality assertions (T,R in [0,1],
 T+R<=1+2e-2).
 
+Verification (#64 fix): plain full suite **31/31** (`build7.log`, incl.
+the new part 2); ASan `ScuffTransmission` gates green on both sanitizer
+trees (build-full 837 s under co-user load ~180 -> per-test budget
+raised to 1800 s; build-min 534 s); clang-tidy ratchet clean.
+
 ## #24 — `scuff-transmission` aborts (SIGSEGV) on periodic cube-on-film — NOT REPRODUCIBLE (2015 crash path gone); + new CTest + clean region diagnostic
 
 Issue (2015): scuff-transmission signal-11'd in `DestroyGBarAccelerator`

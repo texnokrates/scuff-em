@@ -400,7 +400,9 @@ if(BUILD_TESTING)
         "$<TARGET_FILE:scuff-transmission>"
         "${CMAKE_CURRENT_SOURCE_DIR}"
     )
-    set_tests_properties(ScuffTransmission PROPERTIES TIMEOUT 900)
+    # ASan ScuffTransmission measured 837 s in-suite on a loaded (~180) box
+    # (2026-12-24, build-full): budget raised.
+    set_tests_properties(ScuffTransmission PROPERTIES TIMEOUT 1800)
 
     # Regression test for the scuff-static parallel-plate constant
     # potential offset (upstream issue #120) on the reporter's mesh.
