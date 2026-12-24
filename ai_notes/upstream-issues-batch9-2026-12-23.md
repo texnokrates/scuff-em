@@ -343,6 +343,32 @@ the separate scuff-em-materials distribution): clean run, 25 SIFlux
 rows, zero NaN. No other `--Power/--ZForce` instances remain outside
 scuff-cas3D/scuff-caspol where `--ZForce` is still a valid option.
 
+## #223 -- all-NaN Casimir-Polder potential from a geometry-file PEC plate -- REPRODUCED, TWO DEFECTS FIXED
+
+Reporter's files (GitHub attachments, 2020) reproduce verbatim on this
+branch: `scuff-caspol --geometry Plane_52.scuffgeo --Atom Rb` -> 50/50
+NaN rows in .byXi while `--PECPlate` (analytic) works.
+
+1. **HMatrix stride bug (real memory error, ASan-proven):**
+   `RWGGeometry::GetDyadicGFs(XEval,XSource,...)` wrapped a `double
+   XBuffer[6]` in a **LHM_COMPLEX** `HMatrix(1,6)`: every column access
+   strides 16 bytes, so (a) `GetEntriesD(nx,"3:5",XSource)` read 16 bytes
+   past the stack buffer (ASan stack-buffer-overflow READ at
+   GetDyadicGFs.cc:143) and (b) destination/source coordinates were
+   scrambled across the complex stride -- the two-point DGF path was
+   *systematically broken* on this branch until fixed (it had no test
+   coverage: the reason it survived). One-line fix: LHM_REAL.
+2. **Silent singular solves -> centralized named error:** with the stride
+   fixed, the reporter's model still yields NaN because their open
+   single-sided PEC plate gives a genuinely singular BEM matrix
+   (LUFactorize info=5), and every application ignores the return value.
+   `HMatrix` now records the factorization info (new `LUInfo` member,
+   NSDMI-initialized per Core Guidelines) and `LUSolve`/`LUInvert` abort
+   with "matrix is singular (LAPACK zero pivot in column k) ... typical
+   causes: open or zero-thickness PEC surfaces, missing region closures".
+   Verified by `scratch/issue223/probe.cc` (links libscuff directly):
+   clean ErrExit replaces the NaN avalanche.
+
 ## Machine finding — LSan unusable on `malakiitti` (yama ptrace_scope=2)
 
 A first unguarded full ASan CTest run reported 30/30 "failures" whose

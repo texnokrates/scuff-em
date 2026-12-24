@@ -431,6 +431,14 @@ class HMatrix
    int StorageType;
    int *ipiv;
 
+   // LAPACK info returned by the last LUFactorize() (0 = nonsingular).
+   // LUSolve()/LUInvert() abort with this information instead of silently
+   // returning NaN solutions when the factorization hit a zero pivot
+   // (upstream issue #223: an open single-sided PEC plate gives a truly
+   // singular BEM matrix; every application ignores LUFactorize()'s return
+   // value, so the user only ever saw NaN).
+   int LUInfo=0;
+
    // pointers to the actual data storage. only one of these is 
    // used in a given instance so if i wanted to save 8 bytes i 
    // could put them into a union

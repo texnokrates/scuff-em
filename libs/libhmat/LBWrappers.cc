@@ -181,12 +181,22 @@ int HMatrix::LUFactorize()
    zsptrf_("U", &NR, ZM, ipiv, &info);
   else ErrExit("Invalid matrix properties");
 
+  LUInfo = info;
   return info;
 }
 
 /***************************************************************/
 /* solve linear system using LU factorization ******************/
 /***************************************************************/
+static void CheckLUSingular(const HMatrix *M, const char *who)
+{
+  if (M->LUInfo != 0)
+   ErrExit("%s: matrix is singular (LAPACK zero pivot in column %i during "
+           "LUFactorize); the linear system is underdetermined -- check the "
+           "geometry model (typical causes: open or zero-thickness PEC "
+           "surfaces, missing region closures)", who, M->LUInfo);
+}
+
 int HMatrix::LUSolve(HVector *X)
 { 
   int info;
@@ -199,6 +209,7 @@ int HMatrix::LUSolve(HVector *X)
 
   if (ipiv==nullptr)  
    ErrExit("LUFactorize() must be called before LUSolve()");
+  CheckLUSingular(this, "LUSolve");
 
   if ( RealComplex==LHM_REAL && StorageType==LHM_NORMAL )
    dgetrs_("N", &NR, &iOne, DM, &NR, ipiv, X->DV, &NR, &info);
@@ -233,6 +244,7 @@ int HMatrix::LUSolve(HMatrix *X, char Trans, int nrhs)
    ErrExit("too many RHSs requested in LUSolve");
   if (ipiv==nullptr)  
    ErrExit("LUFactorize() must be called before LUSolve()");
+  CheckLUSingular(this, "LUSolve");
   if ( Trans!='N' && StorageType!=LHM_NORMAL )
    ErrExit("transposed LU-solves not available for packed matrices");
 if ( RealComplex==LHM_REAL && StorageType==LHM_NORMAL )
@@ -279,6 +291,7 @@ int HMatrix::LUInvert()
 
   if (ipiv==nullptr)  
    ErrExit("LUFactorize() must be called before LUInvert()");
+  CheckLUSingular(this, "LUInvert");
 
   int MinusOne=-1;
   if ( RealComplex==LHM_REAL && StorageType==LHM_NORMAL )

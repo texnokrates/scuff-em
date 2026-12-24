@@ -199,7 +199,13 @@ void RWGGeometry::GetDyadicGFs(double XEval[3], double XSource[3],
   double XBuffer[6];
   memcpy(XBuffer+0, XEval,   3*sizeof(double));
   memcpy(XBuffer+3, XSource, 3*sizeof(double));
-  HMatrix XMatrix(1,6,LHM_COMPLEX,LHM_NORMAL,XBuffer);
+  // REAL storage: XBuffer holds six DOUBLES ((x,y,z) destination and
+  // source points). Declaring this matrix LHM_COMPLEX made every column
+  // access stride by complex doubles, reading 12 doubles out of a 6-double
+  // stack buffer and scrambling (dest,source) into garbage: the direct
+  // term of the two-point DGF came out NaN for every input (upstream
+  // issue #223, scuff-caspol --geometry + Rb atom: all-NaN .byXi).
+  HMatrix XMatrix(1,6,LHM_REAL,LHM_NORMAL,XBuffer);
 
   if ( (LBasis && !kBloch) || (!LBasis && kBloch) )
    ErrExit("%s:%i: incorrect kBloch specification",__FILE__,__LINE__);
