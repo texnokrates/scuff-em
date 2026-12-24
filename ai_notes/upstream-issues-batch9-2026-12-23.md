@@ -258,6 +258,14 @@ workstations. Recorded in `local/malakiitti/`.
 
 ## Verification
 
+- Closing sweep after the #24/#57 test additions (31 tests): plain
+  `build6.log` **31/31**, ASan `build-full` `asan9.log` **31/31**;
+  ASan `build-min` `min5.log` 30/31 with `PeriodicNEQ` timing out at its
+  900 s budget while co-user load sat at ~180 (standalone rerun also
+  timed out under the same load; the identical code had passed the full
+  build-min suite in `min4.log` at moderate load the previous hour) ->
+  classified environmental, budget raised to 1800 s
+  (`tests/CMakeLists.txt`).
 - `build/` (plain RelWithDebInfo): full CTest 30/30 green twice
   (logs `build/ctestlogs/ctest_build3*`-era run and final `build5.log`,
   the latter including the #57 warning code, Geometry empty-lattice

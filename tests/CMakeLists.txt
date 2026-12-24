@@ -172,8 +172,11 @@ if(BUILD_TESTING)
         "$<TARGET_FILE:scuff-neq>"
     )
     # Generous budget: under local -j 8 runs with SCUFF_TEST_OMP_THREADS=20
+    # the test stays well within 900 s on an unloaded machine, but shared
+    # workstations at co-user load ~180 (observed 2026-12-24, malakiitti)
+    # push even a standalone ASan run past it: budget doubled to 1800 s.
     # the suite oversubscribes the machine (~8x20 threads on 80 cores).
-    set_tests_properties(PeriodicNEQ PROPERTIES TIMEOUT 900)
+    set_tests_properties(PeriodicNEQ PROPERTIES TIMEOUT 1800)
 
     # Regression test for scuff-rf --FVMesh field patterns and the
     # --ZParameters frequency sweep (upstream issue #231).

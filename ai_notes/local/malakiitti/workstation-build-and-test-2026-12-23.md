@@ -43,6 +43,16 @@ cache entries in `build-min/CMakeCache.txt` to the `.so.0` path and
 rebuild. Watch for the same breakage in `build-full/` and `build/` if
 they were configured against the dev symlink.
 
+## Shared-machine load (observed 2026-12-24)
+
+Co-user load averages of ~180 on this 10-core box are normal at night;
+ASan suites then over-run even generous static ctest budgets
+(`PeriodicNEQ` @900 s timed out both in-sweep and standalone at load
+180, passing within budget at moderate load on the same binaries).
+Convention: before attributing a timeout to code, rerun the test
+standalone and compare against the previous same-tree green log;
+budgets were raised accordingly (`PeriodicNEQ` -> 1800 s).
+
 ## LSan is currently disabled machine-wide (2026-12-23)
 
 `/proc/sys/kernel/yama/ptrace_scope` reads `2` on this machine as of
