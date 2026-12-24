@@ -415,7 +415,8 @@ if(BUILD_TESTING)
         "$<TARGET_FILE:scuff-caspol>"
         "${CMAKE_CURRENT_SOURCE_DIR}"
     )
-    set_tests_properties(ScuffCaspol PROPERTIES TIMEOUT 1800)
+    # ASan build-full measured 1717 s for this test on a loaded box (2026-12-24):
+    set_tests_properties(ScuffCaspol PROPERTIES TIMEOUT 3600)
 
     # Regression test for the scuff-static parallel-plate constant
     # potential offset (upstream issue #120) on the reporter's mesh.
