@@ -252,8 +252,10 @@ char *ParseMeshFile(char *MeshFileName, int MeshTag, char **MeshFileDir,
   /*- Switch off based on the file type to read the mesh file:  */
   /*-  1. SCUFF_USE_LIBGMSH=1 (when built with libgmsh)         */
   /*-  2. file extension=.msh    --> ParseGMSHFile (native)     */
-  /*-  3. file extension=.mphtxt --> ParseComsolFile (native)   */
-  /*-  4. other extensions       --> ParseMeshWithLibGmsh       */
+  /*-  3. file extension=.mphtxt --> ParseComsolMeshFile        */
+  /*-                                (modern + classic layouts) */
+  /*-  4. file extension=.mphbin --> ParseMPHBinFile (native)   */
+  /*-  5. other extensions       --> ParseMeshWithLibGmsh       */
   /*------------------------------------------------------------*/
   const char *UseLibGmshEnv = getenv("SCUFF_USE_LIBGMSH");
   if (UseLibGmshEnv != nullptr && std::string_view(UseLibGmshEnv) == "1")
@@ -269,7 +271,9 @@ char *ParseMeshFile(char *MeshFileName, int MeshTag, char **MeshFileDir,
   if (!StrCaseCmp(Ext.c_str(), "msh"))
    return ParseGMSHFile(MeshFile, MeshFileName, MeshTag, VertexCoordinates, PanelVertexIndices);
   if (!StrCaseCmp(Ext.c_str(), "mphtxt"))
-   return ParseComsolFile(MeshFile, MeshFileName, MeshTag, VertexCoordinates, PanelVertexIndices);
+   return ParseComsolMeshFile(MeshFile, MeshFileName, MeshTag, VertexCoordinates, PanelVertexIndices);
+  if (!StrCaseCmp(Ext.c_str(), "mphbin"))
+   return ParseMPHBinFile(MeshFile, MeshFileName, MeshTag, VertexCoordinates, PanelVertexIndices);
 
   fclose(Closer.Fp); // NOLINT(cppcoreguidelines-owning-memory) -- release handle before libgmsh opens path
   Closer.Fp = nullptr;

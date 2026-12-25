@@ -310,7 +310,7 @@ char *ParseMeshWithLibGmsh(const char *FullPath, int /*MeshTag*/,
 {
   std::string Ext = std::filesystem::path(FullPath).extension().string();
   if (!Ext.empty())
-   return vstrdup("file %s: unknown extension %s (built-in readers support .msh and .mphtxt; "
+   return vstrdup("file %s: unknown extension %s (built-in readers support .msh, .mphtxt, and .mphbin; "
                   "rebuild with -DSCUFF_WITH_GMSH=ON to read other formats via libgmsh)",
                   FullPath, Ext.c_str());
   return vstrdup("file %s: libgmsh backend not enabled (rebuild with -DSCUFF_WITH_GMSH=ON)",

@@ -61,6 +61,16 @@ char *ParseGMSHFile(FILE *MeshFile, const char *FileName, int MeshTag,
 char *ParseComsolFile(FILE *MeshFile, const char *FileName, int MeshTag,
                       dVec &VertexCoordinates, iVec &PanelVertexIndices);
 
+// Modern COMSOL mesh formats (versioned Mesh objects, v2/v4):
+// ParseComsolMeshFile dispatches .mphtxt content between the modern text
+// layout and the classic export layout above; ParseMPHBinFile reads the
+// binary .mphbin twin.
+char *ParseComsolMeshFile(FILE *MeshFile, const char *FileName, int MeshTag,
+                          dVec &VertexCoordinates, iVec &PanelVertexIndices);
+
+char *ParseMPHBinFile(FILE *MeshFile, const char *FileName, int MeshTag,
+                      dVec &VertexCoordinates, iVec &PanelVertexIndices);
+
 char *ParseMeshWithLibGmsh(const char *FullPath, int MeshTag,
                            dVec &VertexCoordinates, iVec &PanelVertexIndices);
 

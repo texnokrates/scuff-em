@@ -19,6 +19,20 @@ target_link_libraries(scuff-spherical-tests PRIVATE scuff scuff_common)
 
 add_executable(scuff-mesh-parser-tests MeshParserTest.cc)
 target_link_libraries(scuff-mesh-parser-tests PRIVATE scuff scuff_common)
+
+# Real COMSOL-exported .mphtxt fixtures for the modern COMSOL mesh reader
+# (see ComsolTestData/README.md for provenance).
+set(COMSOL_TEST_DATA_DIR "${CMAKE_CURRENT_BINARY_DIR}/ComsolTestData")
+file(MAKE_DIRECTORY "${COMSOL_TEST_DATA_DIR}")
+foreach(_file "${CMAKE_CURRENT_SOURCE_DIR}/ComsolTestData/busbar_with_selections.mphtxt"
+              "${CMAKE_CURRENT_SOURCE_DIR}/ComsolTestData/mesh_example_intro.mphtxt"
+              "${CMAKE_CURRENT_SOURCE_DIR}/ComsolTestData/mesh_example_with_domain_geom_info.mphtxt"
+              "${CMAKE_CURRENT_SOURCE_DIR}/ComsolTestData/mesh_example_without_domain_geom_info.mphtxt")
+  get_filename_component(_name "${_file}" NAME)
+  configure_file("${_file}" "${COMSOL_TEST_DATA_DIR}/${_name}" COPYONLY)
+endforeach()
+target_compile_definitions(scuff-mesh-parser-tests PRIVATE
+  SCUFF_MPH_TEST_DATA_DIR="${COMSOL_TEST_DATA_DIR}")
 if(HAVE_LIBGMSH)
   if(SCUFF_GMSH_INCLUDE_DIRS)
     target_include_directories(scuff-mesh-parser-tests PRIVATE ${SCUFF_GMSH_INCLUDE_DIRS})

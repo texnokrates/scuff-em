@@ -110,6 +110,31 @@ The latter two options allow you to set up one or more common
 repositories of mesh files which you can then re-use for 
 [[scuff-em]] calculations launched from whatever directory you like.
 
+[[scuff-em]] reads mesh files in the following formats (the format is
+determined by the file extension and contents):
+
++ [[gmsh]] `.msh` files, versions 1, 2
+  (ASCII), and 4.0&ndash;4.2 (ASCII and binary), read natively; with the
+  optional `libgmsh` backend (`SCUFF_WITH_GMSH=ON`) any other format
+  [[gmsh]] itself reads may be used as well.
+
++ [[comsol]] mesh exports in the modern
+  `.mphtxt` and `.mphbin` formats written by COMSOL Multiphysics
+  (File &gt; Export &gt; Mesh in COMSOL 4.x&ndash;6.x): files containing
+  versioned `Mesh` objects (versions 2 and 4) are read natively,
+  including binary `.mphbin` files, multi-object files (the first `Mesh`
+  object is used), planar (2D) meshes embedded in the `z=0` plane, and
+  quadratic `tri`/`quad` elements (only the corner nodes are used).
+  Only triangular (and quadrilateral, which are split into triangles)
+  surface elements are relevant; a mesh containing only volume elements
+  (e.g. a solid `tet` mesh) is rejected with a diagnostic. The older
+  "classic" COMSOL export layout is also still recognized.
+
+For COMSOL files, mesh elements exported from a 3D geometry carry a
+*geometric entity index* per element, which plays the same role as the
+[[gmsh]] physical-region tag described below for
+``MESHTAG``-based multi-surface mesh files.
+
 The optional ``MATERIAL`` keyword is used to select a 
 [<span class="SC">scuff-em</span> material designation][scuffEMMaterials]
 (in this case, `Gold`) for the medium interior to 
@@ -404,6 +429,7 @@ ENDSURFACE
 rewrite the nested-spheres example from above
 in the regions-and-surfaces language.)
 
+<a name="MESHTAG"></a>
 In some cases it may be convenient to write a single meshfile
 that contains mesh descriptions for multiple surfaces 
 in your geometry. This may be done by including a
@@ -428,7 +454,11 @@ what [[gmsh]] calls the "physical region;"
 it is the argument that enters statements
 such as ``Physical Surface(12)={...}`` in the ``.geo``
 file, and it is the number printed as the *``physical-number``*
-field in the ``.msh`` output file.)
+field in the ``.msh`` output file. In [[comsol]] `.mphtxt`/`.mphbin`
+files, the tag is the element's *geometric entity index* (the values
+listed in the ``Geometric entity indices`` section of the mesh file);
+boundary elements are indexed from 0. If the mesh file carries no
+entity indices, all elements are treated as belonging to entity 0.)
 
 As an example, here's a ``.scuffgeo`` file for the bihemisphere 
 geometry described above. The meshfile ``BiHemisphere_126.msh``

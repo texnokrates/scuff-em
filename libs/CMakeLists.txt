@@ -163,6 +163,7 @@ scuff_add_module(scuff_core
   libscuff/QIFIPPITaylorDuffyV2P0.cc
   libscuff/GmshMeshReader.cc
   libscuff/ParseMeshFiles.cc
+  libscuff/ParseMPHMesh.cc
   libscuff/RWGGeometry.cc
   libscuff/RWGSurface.cc
   libscuff/SurfaceSurfaceInteractions.cc
