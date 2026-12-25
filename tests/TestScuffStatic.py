@@ -14,6 +14,12 @@
 # Additionally (upstream issue #247): the --polfile polarizability output
 # must be bit-invariant under OMP_NUM_THREADS, isotropic on the unit PEC
 # octahedron, and pinned to its reference value.
+# Additionally (upstream issue #143): --SaveMatrix / --LoadMatrix cache the
+# factorized BEM matrix across runs.  Verifies byte-identical results with
+# and without the cache (assembly here writes each matrix entry exactly
+# once, so results are thread-count independent), per-transform datasets
+# under --TransFile, the --polfile route, and that stale/mismatched/missing
+# cache files are rejected with clean diagnostics.
 
 import math
 import os
@@ -143,9 +149,10 @@ def main():
         with open(os.path.join(tmp, "lf.potential"), "wb") as f:
             f.write(b"Cube 1.0\n")
 
-        def run(file_base, **kwargs):
-            cmd = [scuff_static, "--geometry", geo, "--EPFile", "EP.dat",
-                   "--FileBase", file_base]
+        def run(file_base, epfile=True, **kwargs):
+            cmd = [scuff_static, "--geometry", geo, "--FileBase", file_base]
+            if epfile:
+                cmd += ["--EPFile", "EP.dat"]
             for key, value in kwargs.items():
                 cmd += [f"--{key}", value]
             run_cmd(cmd, tmp)

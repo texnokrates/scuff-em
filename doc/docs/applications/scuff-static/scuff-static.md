@@ -317,6 +317,53 @@ Requests creation of a [[gmsh]] visualization file named `MyPlotFile.pp`
 plotting the induced charge density on all conducting and
 dielectric surfaces in the geometry.
 
+### Caching the BEM matrix across runs
+
+````bash
+--SaveMatrix MyMatrix.hdf5
+--LoadMatrix MyMatrix.hdf5
+````
+
+For calculations that reuse the same geometry with many different
+excitations (for example, computing the fields driven by each electrode
+of a multi-electrode trap in turn), the most expensive step of each
+[[scuff-static]] run is the assembly and LU factorization of the BEM
+matrix&mdash;which depends only on the geometry and the materials, not on
+the excitation. The `--SaveMatrix` / `--LoadMatrix` options cache the
+factorized matrix in an HDF5 file so that it is assembled and factorized
+only once:
+
++ A run specifying `--SaveMatrix` writes the factorized BEM matrix (and
+  the LU pivot array) to the specified HDF5 file after each assembly.
+
++ A run specifying `--LoadMatrix` preloads the factorized matrix from
+  the file and skips assembly entirely (the log reports
+  `Loaded BEM matrix`); the calculation then proceeds exactly as
+  otherwise, producing bit-identical results.
+
++ The two options are mutually exclusive, and a `--LoadMatrix` run that
+  cannot use the cache (missing file, wrong-size matrix, or changed
+  geometry) aborts with a named diagnostic instead of silently
+  reassembling.
+
+Each dataset is named `BEMMatrix`, with the
+[geometric-transformation][GeometricTransformations] tag appended when
+`--TransFile` is in play (`BEMMatrix_TransTagName`), mirroring the
+`--SolutionFile` convention; runs using multiple transformations store
+one matrix (plus its pivot and fingerprint datasets) per transformation.
+
+The cache file records a **fingerprint** of everything the
+electrostatics BEM matrix depends on: the `.scuffgeo` file contents, the
+contents of every mesh file it references, the permittivity of each
+region at zero frequency (the only material data entering the static
+assembly, including any data-file material tables), and the
+[substrate][Substrate] file when one is in play. A `--LoadMatrix` run
+whose fingerprint differs from the one stored in the file aborts with
+the two fingerprints printed, naming the stale cache. (Moving the input
+files to a different directory does not invalidate the cache, since only
+file *contents* are fingerprinted; changing the mesh or material data
+does.)
+
 ### Options requesting outputs for type-2 calculations
 
 ````bash
