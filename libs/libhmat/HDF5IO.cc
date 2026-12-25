@@ -451,6 +451,79 @@ void HMatrix::ImportFromHDF5(const char *FileName, const char *Name, bool Init)
 }
 
 /***************************************************************/
+/* write a caller-defined string-valued metadata dataset into  */
+/* an open HDF5 context.  Returns true on success, false on    */
+/* any failure.                                                */
+/***************************************************************/
+bool HMatrix::WriteHDF5StringDataset(void *pHC, const char *Name, const char *Value)
+{
+  HDF5Context *HC=(HDF5Context *)pHC;
+  if (!HC || !Name || !Value)
+   return false;
+
+  // turn off the HDF5 console error messages
+  H5Eset_auto2( 0, 0, 0 );
+
+  return H5LTmake_dataset_string(HC->file_id, Name, Value) >= 0;
+}
+
+/***************************************************************/
+/* read a string-valued dataset from an HDF5 file.             */
+/* On success returns true and sets *Value to a mallocEC-      */
+/* allocated NUL-terminated string that the caller must free;  */
+/* on any failure returns false and sets *Value to nullptr.    */
+/* Handles both the scalar fixed-length-string layout written  */
+/* by H5LTmake_dataset_string (HDF5 >= 1.10) and the older     */
+/* 1-element layout (whose string size includes the NUL).      */
+/***************************************************************/
+bool HMatrix::ReadHDF5StringDataset(const char *FileName, const char *Name, char **Value)
+{
+  if (!Value || !FileName || !Name)
+   return false;
+  *Value=nullptr;
+
+  // turn off the HDF5 console error messages
+  H5Eset_auto2( 0, 0, 0 );
+
+  hid_t file_id = H5Fopen(FileName, H5F_ACC_RDONLY, H5P_DEFAULT);
+  if (file_id < 0)
+   return false;
+
+  bool Success=false;
+  if (H5LTfind_dataset(file_id, Name) > 0)
+   {
+     hid_t DatasetID = H5Dopen2(file_id, Name, H5P_DEFAULT);
+     hid_t FileType  = (DatasetID >= 0) ? H5Dget_type(DatasetID) : -1;
+     hid_t SpaceID   = (DatasetID >= 0) ? H5Dget_space(DatasetID) : -1;
+     if (   FileType >= 0 && SpaceID >= 0
+         && H5Tget_class(FileType) == H5T_STRING
+         && H5Tis_variable_str(FileType) == 0
+        )
+      {
+        size_t   Size    = H5Tget_size(FileType);           // bytes per string element
+        hssize_t NPoints = H5Sget_simple_extent_npoints(SpaceID);
+        if (Size > 0 && Size <= 1024*1024 && NPoints == 1)
+         {
+           auto *Buffer=static_cast<char *>(mallocEC(Size + 1));
+           if (H5Dread(DatasetID, FileType, H5S_ALL, H5S_ALL, H5P_DEFAULT, Buffer) >= 0)
+            { Buffer[Size]='\0';   // terminate regardless of whether the stored string carried a NUL
+              *Value=Buffer;
+              Success=true;
+            }
+           else
+            free(Buffer); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory) -- releasing the failed string read; raw buffers are legacy by design here
+         };
+      };
+     if (SpaceID  >= 0) H5Sclose(SpaceID);
+     if (FileType >= 0) H5Tclose(FileType);
+     if (DatasetID >= 0) H5Dclose(DatasetID);
+   };
+
+  H5Fclose(file_id);
+  return Success;
+}
+
+/***************************************************************/
 /* Export an HVector to an HDF5 file                           */
 /***************************************************************/
 void HVector::ExportToHDF5(void *pHC, const char *format, ...)
@@ -806,6 +879,18 @@ void HMatrix::ExportToHDF5(const char *FileName, const char *format, ...)
 
 void HMatrix::ImportFromHDF5(const char *FileName, const char *Name, bool Init)
 { WarnNoHDF5(); }
+
+bool HMatrix::WriteHDF5StringDataset(void *pHC, const char *Name, const char *Value)
+{ WarnNoHDF5();
+  return false;
+}
+
+bool HMatrix::ReadHDF5StringDataset(const char *FileName, const char *Name, char **Value)
+{ WarnNoHDF5();
+  if (Value)
+   *Value=nullptr;
+  return false;
+}
 
 void HVector::ExportToHDF5(void *pHC, const char *format, ...)
 { WarnNoHDF5(); }

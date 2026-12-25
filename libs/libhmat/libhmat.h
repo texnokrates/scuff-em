@@ -470,6 +470,16 @@ class HMatrix
    static void *OpenHDF5Context(const char *format, ... );
    static void CloseHDF5Context(void *pHC);
 
+   /** write a caller-defined string-valued metadata dataset into an
+       open HDF5 context (e.g. to annotate a matrix file with provenance
+       information), and read such a dataset back from a file.  Both
+       return true on success and false on any failure (missing file
+       or dataset, HDF5 errors); on read success *Value is a
+       mallocEC-allocated NUL-terminated string the caller must free.
+       Without HDF5 support both are stubs that return false. */
+   static bool WriteHDF5StringDataset(void *pHC, const char *Name, const char *Value);
+   static bool ReadHDF5StringDataset(const char *FileName, const char *Name, char **Value);
+
    // static class methods for opening and closing MATLAB contexts
    static void *OpenMATLABContext(const char *format, ... );
    static void CloseMATLABContext(void *pCC);

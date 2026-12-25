@@ -597,6 +597,45 @@ void TestHMatrixLUHDF5RoundTrip()
 
   std::remove(TestFile);
 }
+
+/* string-valued metadata datasets in HDF5 contexts (used by the
+   scuff-static BEM-matrix cache to fingerprint the geometry) */
+void TestHMatrixStringDatasets()
+{
+  const char *TestFile = "scuff_unit_strdata.hdf5";
+  const char *LongValue =
+      "scuff-static BEM-matrix cache v1 | geofile Cube.scuffgeo=0123456789abcdef "
+      "| mesh[Cube] Oct.msh=9af2df92bf217f24 | eps[EXTERIOR]=2f125cea1c5d04b8 "
+      "| substrate Substrate.scuffgeo=1122334455667788 | nbf=0000000000000008";
+
+  void *HC = HMatrix::OpenHDF5Context("%s", TestFile);
+  CHECK(HC != nullptr);
+  CHECK(HMatrix::WriteHDF5StringDataset(HC, "Fingerprint", LongValue));
+  CHECK(HMatrix::WriteHDF5StringDataset(HC, "Empty", ""));
+  HMatrix::CloseHDF5Context(HC);
+
+  char *Value = nullptr;
+  CHECK(HMatrix::ReadHDF5StringDataset(TestFile, "Fingerprint", &Value));
+  CHECK_STRING(Value, LongValue);
+  std::free(Value); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory) -- ReadHDF5StringDataset returns a mallocEC-allocated string
+
+  /* the empty string round trips as an empty (non-null) string */
+  Value = nullptr;
+  CHECK(HMatrix::ReadHDF5StringDataset(TestFile, "Empty", &Value));
+  CHECK(Value != nullptr && Value[0] == '\0');
+  std::free(Value); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+
+  /* negative cases: missing file, missing dataset, null args */
+  Value = nullptr;
+  CHECK(!HMatrix::ReadHDF5StringDataset("scuff_unit_no_such_file.hdf5", "Fingerprint", &Value));
+  CHECK(Value == nullptr);
+  CHECK(!HMatrix::ReadHDF5StringDataset(TestFile, "NoSuchDataset", &Value));
+  CHECK(Value == nullptr);
+  CHECK(!HMatrix::ReadHDF5StringDataset(TestFile, "Fingerprint", nullptr));
+  CHECK(!HMatrix::WriteHDF5StringDataset(nullptr, "Fingerprint", "x"));
+
+  std::remove(TestFile);
+}
 #endif /* HAVE_HDF5 */
 
 /* RAII redirection of fd 2 into a temp file; content available on Stop(). */
@@ -811,6 +850,7 @@ int main()
     {"hmatrix SVD and workspaces", TestHMatrixSVDAndWorkspaces},
 #ifdef HAVE_HDF5
     {"hmatrix LU HDF5 round trip", TestHMatrixLUHDF5RoundTrip},
+    {"hmatrix string datasets", TestHMatrixStringDatasets},
 #endif
   };
 
