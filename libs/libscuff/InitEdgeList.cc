@@ -34,6 +34,8 @@
 #include <string.h>
 #include <math.h>
 
+#include <vector>
+
 #include "libscuff.h"
 
 namespace scuff {
@@ -47,14 +49,56 @@ namespace scuff {
 char *RWGSurface::InitEdgeList()
 { 
   RWGPanel *P; 
-  RWGEdge *E, ***EVEdges, *BCEdgeList;
+  RWGEdge *E, ***EVEdges=nullptr, *BCEdgeList;
   int i, np, ne, nv, nvp, iVLesser, iVGreater;
   int NumExteriorVertices, NumUnusedVertices;
-  int *VertexUsed;
+  int *VertexUsed=nullptr;
   double *VLesser, *VGreater;
-  int *EVNumEdges;
+  int *EVNumEdges=nullptr;
   char *MFN=MeshFileName;
-  RWGEdge **EdgeLists;
+  RWGEdge **EdgeLists=nullptr;
+
+  /* Every RWGEdge allocated below, in allocation order. The boundary-
+     contour pass rechains edge objects through their Next pointers, so
+     on failure the objects can only be freed reliably through this list.
+     Fail() also releases all temporary storage and resets the member
+     arrays to their unallocated state, leaving the surface destructor
+     nothing to free (an earlier version of this routine returned
+     directly from its error paths, leaving NumEdges>0 with a null or
+     partially-filled Edges array -- a crash or garbage free in the
+     destructor for any surface failing edge-list validation). */
+  std::vector<RWGEdge *> AllEdges;
+  auto Fail = [this, &AllEdges, &EdgeLists, &VertexUsed, &EVNumEdges, &EVEdges]
+              (const char *Fmt, auto... Args) -> char *
+   {
+     for (RWGEdge *Edge : AllEdges)
+      free(Edge); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory) -- RWGEdge objects are mallocEC'd here and only reachable through AllEdges after failure
+     free(EdgeLists); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+     free(VertexUsed); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+     free(EVNumEdges); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+     free(EVEdges[0]); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+     free(EVEdges); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+     if (Edges)
+      free(Edges); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+     if (HalfRWGEdges)
+      free(HalfRWGEdges); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+     if (NumBCEdges)
+      free(NumBCEdges); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+     if (BCEdges)
+      { for(int nbc=0; nbc<NumBCs; nbc++)
+         free(BCEdges[nbc]); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+        free(BCEdges); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+      };
+     if (WhichBC)
+      free(WhichBC); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+     NumEdges=NumHalfRWGEdges=NumTotalEdges=NumBCs=0;
+     Edges=nullptr;
+     HalfRWGEdges=nullptr;
+     NumBCEdges=nullptr;
+     BCEdges=nullptr;
+     WhichBC=nullptr;
+     return vstrdup(Fmt, Args...);
+   };
 
   /***************************************************************/
   /***************************************************************/
@@ -154,8 +198,8 @@ char *RWGSurface::InitEdgeList()
          /* we have encountered this edge twice before ******************/
          /***************************************************************/
          if ( E->iMPanel != -1 )
-          return vstrdup("%s: invalid mesh topology: edge %i of panel %i also belongs to panels %i and %i ",
-                          MFN,ne,np,E->iPPanel,E->iMPanel);
+          return Fail("%s: invalid mesh topology: edge %i of panel %i also belongs to panels %i and %i ",
+                     MFN,ne,np,E->iPPanel,E->iMPanel);
 
          /***************************************************************/
          /* we have encountered this edge once before                   */
@@ -176,6 +220,7 @@ char *RWGSurface::InitEdgeList()
          /******************************************************************/
          NumTotalEdges++;
          E=(RWGEdge *)mallocEC(sizeof *E);
+         AllEdges.push_back(E);
          E->Next=EdgeLists[iVLesser];
          EdgeLists[iVLesser]=E;
 
@@ -231,11 +276,11 @@ char *RWGSurface::InitEdgeList()
          NumExteriorEdges++;
 
          if (EVNumEdges[E->iV1]==2) 
-          return vstrdup("%s: invalid mesh topology: vertex %i",MFN,E->iV1);
+          return Fail("%s: invalid mesh topology: vertex %i",MFN,E->iV1);
          EVEdges[E->iV1][ EVNumEdges[E->iV1]++ ] = E;
 
          if (EVNumEdges[E->iV2]==2) 
-          return vstrdup("%s: invalid mesh topology: vertex %i",MFN,E->iV2);
+          return Fail("%s: invalid mesh topology: vertex %i",MFN,E->iV2);
          EVEdges[E->iV2][ EVNumEdges[E->iV2]++ ] = E;
 
          NumExteriorVertices++;
@@ -244,7 +289,7 @@ char *RWGSurface::InitEdgeList()
        Edges[E->Index]=E;
     };
   if ( (NumExteriorEdges+NumEdges) != NumTotalEdges )
-   return vstrdup("%s:%i: internal error (%i!=%i)",__FILE__,__LINE__,NumExteriorEdges,NumTotalEdges-NumEdges);
+   return Fail("%s:%i: internal error (%i!=%i)",__FILE__,__LINE__,NumExteriorEdges,NumTotalEdges-NumEdges);
   NumHalfRWGEdges = NumExteriorEdges;
 
   /*--------------------------------------------------------------*/
@@ -306,7 +351,7 @@ char *RWGSurface::InitEdgeList()
       { 
         /* verify that this vertex is connected to exactly 2 exterior edges */
         if ( EVNumEdges[nvp]!=2 )
-         return vstrdup("%s: invalid mesh topology: vertex %i",MFN,nvp);
+         return Fail("%s: invalid mesh topology: vertex %i",MFN,nvp);
 
         /* mark this vertex as having been visited */
         EVNumEdges[nvp]=0; 
@@ -324,7 +369,7 @@ char *RWGSurface::InitEdgeList()
         else if ( nvp==E->iV2 )
          nvp=E->iV1;
         else
-         return vstrdup("%s:%i: internal error",__FILE__,__LINE__);
+         return Fail("%s:%i: internal error",__FILE__,__LINE__);
 
         /* set E equal to next edge in boundary contour */
         if ( E==EVEdges[nvp][0] )  
@@ -332,7 +377,7 @@ char *RWGSurface::InitEdgeList()
         else if ( E==EVEdges[nvp][1] )  
          E=EVEdges[nvp][0];
         else
-         return vstrdup("%s:%i: internal error",__FILE__,__LINE__);
+         return Fail("%s:%i: internal error",__FILE__,__LINE__);
 
       } while (nvp!=nv);
 

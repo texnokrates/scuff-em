@@ -461,7 +461,11 @@ char *RWGSurface::InitRWGSurface(dVec VertexCoordinates, iVec PanelVertexIndices
         NumDegenerate++; };
     if (NumDegenerate > 0)
      { RWGPanel *P0=Panels[FirstDegenerate];
-       ErrExit("surface %s (mesh %s): %i of %i panels have zero or nonfinite"
+       const ptrdiff_t V0Off = 3 * static_cast<ptrdiff_t>(P0->VI[0]);
+       /* reported through the constructor's ErrMsg contract (not ErrExit):
+          an ErrExit thrown from inside the constructor would skip the
+          destructor and leak the panel/vertex arrays allocated above */
+       return vstrdup("surface %s (mesh %s): %i of %i panels have zero or nonfinite"
                " area (first: panel %i, vertices %i %i %i at %g %g %g);"
                " the mesh is degenerate -- typically a length-unit mismatch"
                " (default unit is microns) welding distinct vertices"
@@ -470,8 +474,8 @@ char *RWGSurface::InitRWGSurface(dVec VertexCoordinates, iVec PanelVertexIndices
                MeshFileName ? MeshFileName : "?",
                NumDegenerate, NumPanels, FirstDegenerate,
                P0->VI[0], P0->VI[1], P0->VI[2],
-               Vertices[3*P0->VI[0]], Vertices[3*P0->VI[0]+1],
-               Vertices[3*P0->VI[0]+2]);
+               Vertices[V0Off], Vertices[V0Off+1],
+               Vertices[V0Off+2]);
      };
   }
 
@@ -504,7 +508,7 @@ char *RWGSurface::InitRWGSurface(dVec VertexCoordinates, iVec PanelVertexIndices
       { if (FirstDup < 0) FirstDup=n;
         NumDup++; };
     if (NumDup > 0)
-     ErrExit("surface %s (mesh %s): %i duplicated mesh elements (first:"
+     return vstrdup("surface %s (mesh %s): %i duplicated mesh elements (first:"
              " vertices %i %i %i): coincident panels make the panel-pair"
              " singular integrals ill-defined (upstream issue #139 FPE/NaN"
              " avalanche); remove the duplicate elements from the mesh",
@@ -615,17 +619,22 @@ RWGSurface::~RWGSurface()
 {
   /* The free calls below are the ownership implementation for members
      malloc'd during mesh parsing; converting them to containers is part
-     of the containerization backlog (G3.6). */
+     of the containerization backlog (G3.6).  InitEdgeList()'s error
+     paths release their own state, but guard the arrays anyway so that
+     any partially-constructed surface (NumEdges set before the arrays
+     are filled) tears down safely. */
   // NOLINTBEGIN(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
   if(Vertices) free(Vertices); // NOLINT(cppcoreguidelines-no-malloc)
 
   for(int np=0; np<NumPanels; np++)
    free(Panels[np]); // NOLINT(cppcoreguidelines-no-malloc)
-  if(Panels) free(Panels);
+  if(Panels) free(Panels); // NOLINT(cppcoreguidelines-no-malloc,bugprone-multi-level-implicit-pointer-conversion,cppcoreguidelines-owning-memory) -- legacy raw owning arrays, containerization backlog G3.6
 
-  for(int ne=0; ne<NumEdges; ne++)
-   free(Edges[ne]);
-  if (Edges) free(Edges);
+  if (Edges)
+   { for(int ne=0; ne<NumEdges; ne++)
+      free(Edges[ne]);
+     free(Edges); // NOLINT(cppcoreguidelines-no-malloc,bugprone-multi-level-implicit-pointer-conversion,cppcoreguidelines-owning-memory) -- legacy raw owning arrays, containerization backlog G3.6
+   }
 
   // With SCUFF_HALF_RWG, the promoted half-RWG edge objects were copied
   // into the Edges array above, which then owns them: freeing them again
@@ -633,13 +642,13 @@ RWGSurface::~RWGSurface()
   // geometry. Without promotion, HalfRWGEdges remains sole owner.
   // (Lattice surfaces may additionally have defragmented/reindexed the
   // array in AddStraddlers, where no promotion took place either.)
-  if (!(RWGGeometry::UseHRWGFunctions))
+  if (!(RWGGeometry::UseHRWGFunctions) && HalfRWGEdges)
    for(int ne=0; ne<NumHalfRWGEdges; ne++)
     free(HalfRWGEdges[ne]);
-  if (HalfRWGEdges) free(HalfRWGEdges);
+  if (HalfRWGEdges) free(HalfRWGEdges); // NOLINT(cppcoreguidelines-no-malloc,bugprone-multi-level-implicit-pointer-conversion,cppcoreguidelines-owning-memory) -- legacy raw owning arrays, containerization backlog G3.6
 
   for(int nbc=0; nbc<NumBCs; nbc++)
-   free(BCEdges[nbc]);
+   free(BCEdges[nbc]); // NOLINT(cppcoreguidelines-no-malloc,bugprone-multi-level-implicit-pointer-conversion,cppcoreguidelines-owning-memory) -- legacy raw owning arrays, containerization backlog G3.6
   if (BCEdges) free(BCEdges);
   if (NumBCEdges) free(NumBCEdges);
   if (WhichBC) free(WhichBC);

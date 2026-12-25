@@ -448,6 +448,48 @@ RWGGeometry::RWGGeometry(const char *pGeoFileName, int pLogLevel)
 
   /***************************************************************/
   /* read and process lines from input file one at a time        */
+  /*                                                             */
+  /* If ErrExit() throws out of the parsing loop (as it does for  */
+  /* the degenerate-mesh diagnostics inside the RWGSurface       */
+  /* constructor, and whenever the caller has installed a        */
+  /* recoverable ErrExit handler via SetErrExitHandler), the     */
+  /* surfaces created so far would be raw pointers owned only by */
+  /* this partially constructed object, whose destructor never   */
+  /* runs; the guard below releases them in that case. (ErrExit  */
+  /* points after the parsing loop still leak the surfaces;      */
+  /* none of the in-tree failure paths reach them.)              */
+  /***************************************************************/
+  struct CtorGuard
+   { RWGSurface ***SurfacesPtr; int *NumSurfacesPtr;
+     char ***RegionLabelsPtr; MatProp ***RegionMPsPtr; int *NumRegionsPtr;
+     LayeredSubstrate **SubstratePtr; char **GeoFileNamePtr;
+     bool Disarmed=false;
+     ~CtorGuard()
+      { if (Disarmed)
+         return;
+        /* releases everything the constructor has allocated so far,
+           mirroring the ownership implemented by ~RWGGeometry; the
+           post-parsing-loop allocations (BFIndexOffset & friends) are
+           not covered -- no in-tree ErrExit path reaches them */
+        RWGSurface **SurfaceArray = *SurfacesPtr;
+        for(int ns=0; ns<*NumSurfacesPtr; ns++)
+         delete SurfaceArray[ns];
+        free(SurfaceArray); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory) -- legacy realloc'd member array, containerization backlog G3.6
+        delete *SubstratePtr;
+        char **RegionLabels = *RegionLabelsPtr;
+        MatProp **RegionMPs = *RegionMPsPtr;
+        for(int nr=0; nr<*NumRegionsPtr; nr++)
+         { delete RegionMPs[nr];
+           free(RegionLabels[nr]); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory) -- legacy strdup'd member array, containerization backlog G3.6
+         }
+        free(RegionMPs); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+        free(RegionLabels); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+        free(*GeoFileNamePtr); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+      }
+   } CtorGuard{&Surfaces, &NumSurfaces,
+               &RegionLabels, &RegionMPs, &NumRegions,
+               &Substrate, &GeoFileName};
+
   char Line[MAXSTR];
   int LineNum=0; 
   while( fgets(Line,MAXSTR,f) )
@@ -525,7 +567,12 @@ RWGGeometry::RWGGeometry(const char *pGeoFileName, int pLogLevel)
          }
 
         if (S->ErrMsg)
-         ErrExit("%s:%i: %s",GeoFileName,LineNum,S->ErrMsg); 
+         { std::string SurfaceErrMsg(S->ErrMsg);
+           free(S->ErrMsg); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory) -- ErrExit throws under recoverable handlers, so the message must be released first
+           S->ErrMsg=nullptr;
+           delete S;
+           ErrExit("%s:%i: %s",GeoFileName,LineNum,SurfaceErrMsg.c_str());
+         }
 
         if ( S->IsObject )
          { 
@@ -589,6 +636,7 @@ RWGGeometry::RWGGeometry(const char *pGeoFileName, int pLogLevel)
       }
 
    } // while( fgets(Line,MAXSTR,f) )
+  CtorGuard.Disarmed=true;  // the ctor's allocations are now permanent members
 
   /*******************************************************************/
   /* Before doing any vector comparisons with VecClose (e.g.
