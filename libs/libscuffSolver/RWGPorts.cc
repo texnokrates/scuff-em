@@ -61,7 +61,7 @@ static const char *PolNames[2]={"POSITIVE", "NEGATIVE"};
  
 namespace scuff {
 
-void GetRzMinMax(RWGGeometry *G, HMatrix *XMatrix, double RhoMinMax[2], double zMinMax[2]);
+void GetRzMinMax(const RWGGeometry *G, const HMatrix *XMatrix, double RhoMinMax[2], double zMinMax[2]);
 
 /***************************************************************/
 /* compute the normal to the triangle defined by three points  */

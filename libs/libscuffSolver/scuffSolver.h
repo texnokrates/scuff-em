@@ -121,7 +121,7 @@ public:
      */
     void SetGeometryFile(const char *scuffgeoFileName);
     void AddLatticeVector(dVec L);
-    void SetMediumMaterial(char *MediumMaterial);
+    void SetMediumMaterial(const char *MediumMaterial);
     void SetMediumPermittivity(double Epsilon);
     void AddObject(const char *MeshFile, const char *Material,
                    const char *Label=nullptr, const char *Transformation=nullptr);
@@ -159,12 +159,12 @@ public:
     void PlotSurfaceCurrents(const char *FileBase=nullptr);
 
     // high-level post-processing
-    dVec GetPFT(char *SurfaceLabel, char *Method=nullptr);
-    std::unique_ptr<HMatrix> GetPFTMatrix(char *Method=nullptr);
-    void ProcessEPFile(char *EPFile, char *OutFileName=nullptr);
+    dVec GetPFT(const char *SurfaceLabel, const char *Method=nullptr);
+    std::unique_ptr<HMatrix> GetPFTMatrix(const char *Method=nullptr);
+    void ProcessEPFile(const char *EPFile, const char *OutFileName=nullptr);
     std::unique_ptr<HMatrix> PlotRFFields();
-    std::unique_ptr<HVector> PlotRFFields(dVec X0, dVec L1, dVec L2, iVec NVec, char *OutFileBase);
-    std::unique_ptr<HMatrix> ProcessFVMesh(char *FVMesh, char *FVMeshTransFile, char *OutFileBase=nullptr);
+    std::unique_ptr<HVector> PlotRFFields(dVec X0, dVec L1, dVec L2, iVec NVec, const char *OutFileBase);
+    std::unique_ptr<HMatrix> ProcessFVMesh(const char *FVMesh, const char *FVMeshTransFile, const char *OutFileBase=nullptr);
     HMatrix *GetZMatrix(HMatrix *ZMatrix=nullptr, bool AllTerms=false);
     HMatrix *GetFullZMatrix();
 
@@ -200,7 +200,7 @@ public:
     void UpdateSystemMatrix(cdouble Omega);
 
     void DoSolve(IncField *IF, cdouble *PortCurrents);
-    bool ReadyToPostprocess();
+    bool ReadyToPostprocess() const;
 
     ////////////////////////////////////////////////////
     // internal data fields
@@ -280,8 +280,8 @@ void AssembleMOIMatrixBlock(RWGGeometry *G, int nsa, int nsb,
 
 void AssembleMOIMatrix(RWGGeometry *G, cdouble Omega, HMatrix *M);
 
-void GetRhoMinMax(RWGGeometry *G, int nsa, int nsb, double RhoMinMax[2]);
-void GetRhoMinMax(RWGGeometry *G, double RhoMinMax[2]);
+void GetRhoMinMax(const RWGGeometry *G, int nsa, int nsb, double RhoMinMax[2]);
+void GetRhoMinMax(const RWGGeometry *G, double RhoMinMax[2]);
 
 } // namespace scuff 
 #endif // #ifndef SCUFFSOLVER

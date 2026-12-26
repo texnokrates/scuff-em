@@ -546,7 +546,7 @@ int GetMOIMatrixElement_NC(RWGGeometry *G,
 /***************************************************************/
 /* shortest, longest distances between points on given surfaces*/
 /***************************************************************/
-void GetRhoMinMax(RWGGeometry *G, int nsa, int nsb, double RhoMinMax[2])
+void GetRhoMinMax(const RWGGeometry *G, int nsa, int nsb, double RhoMinMax[2])
 { 
   double RMax[3], RMin[3];
   double *RaMax = G->Surfaces[nsa]->RMax, *RaMin = G->Surfaces[nsa]->RMin;
@@ -565,7 +565,7 @@ void GetRhoMinMax(RWGGeometry *G, int nsa, int nsb, double RhoMinMax[2])
 /***************************************************************/
 /* shortest, longest distances between points on any surfaces  */
 /***************************************************************/
-void GetRhoMinMax(RWGGeometry *G, double RhoMinMax[2])
+void GetRhoMinMax(const RWGGeometry *G, double RhoMinMax[2])
 {  
   RhoMinMax[0]=1.0e89;
   RhoMinMax[1]=-1.0e89;
@@ -582,7 +582,7 @@ void GetRhoMinMax(RWGGeometry *G, double RhoMinMax[2])
 /* shortest, longest distances between points in XMatrix and   */
 /* points on any surface. Note XMatrix is 3 x NX.              */
 /***************************************************************/
-void GetRzMinMax(RWGGeometry *G, HMatrix *XMatrix, double RhoMinMax[2], double zMinMax[2])
+void GetRzMinMax(const RWGGeometry *G, const HMatrix *XMatrix, double RhoMinMax[2], double zMinMax[2])
 {
   double PointXMax[3]={-1.0e89, -1.0e89, -1.0e89};
   double PointXMin[3]={+1.0e89, +1.0e89, +1.0e89};

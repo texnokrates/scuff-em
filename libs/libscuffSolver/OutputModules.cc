@@ -49,7 +49,7 @@ namespace scuff {
 /***************************************************************/
 /***************************************************************/
 /***************************************************************/
-bool scuffSolver::ReadyToPostprocess()
+bool scuffSolver::ReadyToPostprocess() const
 {
   if (M==nullptr || G->StoredOmega!=OmegaSIE)
    { Warn("AssembleSystemMatrix() must be called before postprocessing");
@@ -111,7 +111,7 @@ zVec scuffSolver::GetFields(dVec X, const char *WhichFields)
 /***************************************************************/
 /***************************************************************/
 /***************************************************************/
-bool ParsePFTString(PFTOptions *Options, char *Method)
+static bool ParsePFTString(PFTOptions *Options, const char *Method)
 {
   InitPFTOptions(Options);
   if (Method) 
@@ -129,7 +129,7 @@ bool ParsePFTString(PFTOptions *Options, char *Method)
   return true;
 }
 
-dVec scuffSolver::GetPFT(char *SurfaceLabel, char *Method)
+dVec scuffSolver::GetPFT(const char *SurfaceLabel, const char *Method)
 {
   dVec PFT(NUMPFT,0.0);
   if (!ReadyToPostprocess()) return PFT;
@@ -154,7 +154,7 @@ dVec scuffSolver::GetPFT(char *SurfaceLabel, char *Method)
   return PFT;
 }
 
-std::unique_ptr<HMatrix> scuffSolver::GetPFTMatrix(char *Method)
+std::unique_ptr<HMatrix> scuffSolver::GetPFTMatrix(const char *Method)
 {
   if (!ReadyToPostprocess()) return nullptr;
   PFTOptions Options;
@@ -166,7 +166,7 @@ std::unique_ptr<HMatrix> scuffSolver::GetPFTMatrix(char *Method)
 /***************************************************************/
 /***************************************************************/
 /***************************************************************/
-void scuffSolver::ProcessEPFile(char *EPFile, char *OutFileName)
+void scuffSolver::ProcessEPFile(const char *EPFile, const char *OutFileName)
 {
   /***************************************************************/
   /* read in the list of evaluation points                       */
@@ -187,10 +187,10 @@ void scuffSolver::ProcessEPFile(char *EPFile, char *OutFileName)
   /* write field components to output file ***********************/
   /***************************************************************/
   char FileNameBuffer[100];
-  if (!OutFileName) 
-   { OutFileName = FileNameBuffer;
-     snprintf(OutFileName,100,"%s.%s.fields",SolverName.c_str(),
+  if (!OutFileName)
+   { snprintf(FileNameBuffer,sizeof(FileNameBuffer),"%s.%s.fields",SolverName.c_str(),
               std::filesystem::path(EPFile).stem().c_str());
+     OutFileName = FileNameBuffer;
    }
   FILE *f=fopen(OutFileName,"w");
   if (!f) 
@@ -356,13 +356,13 @@ const char *PPOptions=
  "View.Light   = 0;\n"
  "View.Visible = 0;\n";
 
-std::unique_ptr<HMatrix> scuffSolver::ProcessFVMesh(char *FVMesh, char *TransFile, char *OutFileBase)
+std::unique_ptr<HMatrix> scuffSolver::ProcessFVMesh(const char *FVMesh, const char *TransFile, const char *OutFileBase)
 {
   char FileBaseBuffer[100];
-  if (!OutFileBase) 
-   { OutFileBase = FileBaseBuffer;
-     snprintf(OutFileBase,100,"%s.%s",SolverName.c_str(),
+  if (!OutFileBase)
+   { snprintf(FileBaseBuffer,sizeof(FileBaseBuffer),"%s.%s",SolverName.c_str(),
               std::filesystem::path(FVMesh).stem().c_str());
+     OutFileBase = FileBaseBuffer;
     }
   auto Integrals = MakeMeshPlot(RFFieldsMDF, reinterpret_cast<void *>(this), FVMesh, TransFile, OutFileBase, PPOptions);
 
@@ -386,7 +386,7 @@ std::unique_ptr<HMatrix> scuffSolver::ProcessFVMesh(char *FVMesh, char *TransFil
   return Integrals;
 }
 
-std::unique_ptr<HVector> scuffSolver::PlotRFFields(dVec X0, dVec L1, dVec L2, iVec NVec, char *OutFileBase)
+std::unique_ptr<HVector> scuffSolver::PlotRFFields(dVec X0, dVec L1, dVec L2, iVec NVec, const char *OutFileBase)
 { return MakeMeshPlot(RFFieldsMDF, (void *)this, X0, L1, L2, NVec, OutFileBase, PPOptions); }
 
 std::unique_ptr<HMatrix> scuffSolver::PlotRFFields()

@@ -186,7 +186,7 @@ void scuffSolver::AddLatticeVector(dVec L)
   LatticeVectors.push_back(L);
 }
 
-void scuffSolver::SetMediumMaterial(char *MediumMaterial)
+void scuffSolver::SetMediumMaterial(const char *MediumMaterial)
 { Medium = MediumMaterial; }
 
 void scuffSolver::SetMediumPermittivity(double Epsilon)
