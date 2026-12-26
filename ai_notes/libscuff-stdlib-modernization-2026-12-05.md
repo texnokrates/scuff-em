@@ -142,8 +142,10 @@ for a timeout-free golden comparison.
 
 - `RWGGeometry::void **FIBBICaches` opaque boundary and the KBIMB-cache
   / TBlockIO documented `new HMatrix` exceptions (geometry-core pass).
-- `GetPFT(char *SurfaceLabel, char *Method)` and friends: const-correct
-  the scuffSolver public API (separate API-modernization pass).
+- ~~`GetPFT(char *SurfaceLabel, char *Method)` and friends: const-correct
+  the scuffSolver public API (separate API-modernization pass).~~
+  **DONE 2026-12-27** — landed with the batch-11 #18 const pass, see
+  `upstream-issues-batch11-2026-12-27.md`.
 - libMDInterp's `USE_PTHREAD` blocks: same kept-not-deleted treatment
   when that module's turn comes; a full `SCUFF_THREAD_BACKEND=Pthreads`
   audit of all `#pragma omp`-parallelized paths is open (they are
