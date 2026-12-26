@@ -116,12 +116,12 @@ class HVector
 
    /** get the value of an entry
     */
-   cdouble GetEntry(int n);
-   double GetEntryD(int n);
+   cdouble GetEntry(int n) const;
+   double GetEntryD(int n) const;
 
    /** copying another HVector of the same size
     */
-   void Copy(HVector *V);
+   void Copy(const HVector *V);
    std::unique_ptr<HVector> Copy() { return std::make_unique<HVector>(*this); }
 
    /** set the value of an entry
@@ -171,7 +171,7 @@ class HVector
 /***************************************************************/
 std::unique_ptr<HVector> LinSpace(double Min, double Max, int Num);
 std::unique_ptr<HVector> LogSpace(double Min, double Max, int Num);
-std::unique_ptr<HVector> Concat(HVector *V1, HVector *V2);
+std::unique_ptr<HVector> Concat(const HVector *V1, const HVector *V2);
 std::unique_ptr<HVector> GetOmegaList(const char *OmegaFile,
                       cdouble *OmegaVals,  int nOmegaVals,
                       const char *LambdaFile,
@@ -241,7 +241,7 @@ class HMatrix
    /** get the value of an entry
     */
    cdouble GetEntry(size_t nr, size_t nc) const;
-   double GetEntryD(size_t nr, size_t nc);
+   double GetEntryD(size_t nr, size_t nc) const;
 
    /** routines for setting, augmenting, scaling matrix entries
     */
@@ -254,21 +254,22 @@ class HMatrix
    void ScaleEntry(size_t nr, size_t nc, cdouble ScaleFactor);
 
    void *GetColumnPointer(size_t nc);
+   const void *GetColumnPointer(size_t nc) const;
 
    /** matlab-style fetching or setting of swaths of a matrix
     */
-   double *GetEntriesD(const char *RowString, int Col, double *Entries=nullptr);
-   cdouble *GetEntries(const char *RowString, int Col, cdouble *Entries=nullptr);
-   double *GetEntriesD(int Row, const char *ColString, double *Entries=nullptr);
-   cdouble *GetEntries(int Row, const char *ColString, cdouble *Entries=nullptr);
-   std::unique_ptr<HMatrix> ExtractEntries(const char *RowColString);
+   double *GetEntriesD(const char *RowString, int Col, double *Entries=nullptr) const;
+   cdouble *GetEntries(const char *RowString, int Col, cdouble *Entries=nullptr) const;
+   double *GetEntriesD(int Row, const char *ColString, double *Entries=nullptr) const;
+   cdouble *GetEntries(int Row, const char *ColString, cdouble *Entries=nullptr) const;
+   std::unique_ptr<HMatrix> ExtractEntries(const char *RowColString) const;
    /** placement worker for the GetEntries family: fills the caller's B
        (allocating it only when B==nullptr on entry, in which case the
        caller owns the returned pointer).  Prefer ExtractEntries().
     */
    HMatrix *DoGetEntries(int RowStart, int RowStop, int RowInc, int RowLen,
                          int ColStart, int ColStop, int ColInc, int ColLen,
-                         HMatrix *B, int RowOffset, int ColOffset);
+                         HMatrix *B, int RowOffset, int ColOffset) const;
 
    void SetEntriesD(const char *RowString, int Col, 
                     double *Entries, double Entry=0.0);
@@ -297,8 +298,8 @@ class HMatrix
 
    /** get the trace
     */
-   cdouble GetTrace();
-   double GetTraceD();
+   cdouble GetTrace() const;
+   double GetTraceD() const;
 
    /** scale the entire matrix by a scalar multiple
     */
@@ -541,9 +542,9 @@ class SMatrix
     void ReadFromFile(const char *FileName, int FileType, const char *Options);
 
     // return the number of nonzero entries in a given row
-    int GetNNZ(int nr);
+    int GetNNZ(int nr) const;
 
-    bool isNZ(int nr, int nc);
+    bool isNZ(int nr, int nc) const;
 
     void Zero();
 
@@ -554,8 +555,8 @@ class SMatrix
     // like GetRow() but actually fills in user-allocated arrays
     int GetRowEntries(int nr, int *ColIndices, void *NZEntries);
 
-    cdouble GetEntry(int nr, int nc);
-    double GetEntryD(int nr, int nc) { return real(GetEntry(nr,nc)); }
+    cdouble GetEntry(int nr, int nc) const;
+    double GetEntryD(int nr, int nc) const { return real(GetEntry(nr,nc)); }
 
     // MX = S * X
     cdouble Apply(HVector *X, HVector *MX);

@@ -181,7 +181,7 @@ int ParseMatrixIndexString(const char *MIS, int End,
 /***************************************************************/
 /***************************************************************/
 /***************************************************************/
-double *HMatrix::GetEntriesD(const char *RowString, int Col, double *Entries)
+double *HMatrix::GetEntriesD(const char *RowString, int Col, double *Entries) const
 {
   /***************************************************************/
   /* parse column string *****************************************/
@@ -210,7 +210,7 @@ double *HMatrix::GetEntriesD(const char *RowString, int Col, double *Entries)
 /***************************************************************/
 /***************************************************************/
 /***************************************************************/
-cdouble *HMatrix::GetEntries(const char *RowString, int Col, cdouble *Entries)
+cdouble *HMatrix::GetEntries(const char *RowString, int Col, cdouble *Entries) const
 {
   /***************************************************************/
   /* parse column string *****************************************/
@@ -239,7 +239,7 @@ cdouble *HMatrix::GetEntries(const char *RowString, int Col, cdouble *Entries)
 /***************************************************************/
 /***************************************************************/
 /***************************************************************/
-double *HMatrix::GetEntriesD(int Row, const char *ColString, double *Entries)
+double *HMatrix::GetEntriesD(int Row, const char *ColString, double *Entries) const
 {
   /***************************************************************/
   /* parse column string *****************************************/
@@ -267,7 +267,7 @@ double *HMatrix::GetEntriesD(int Row, const char *ColString, double *Entries)
 /***************************************************************/
 /***************************************************************/
 /***************************************************************/
-cdouble *HMatrix::GetEntries(int Row, const char *ColString, cdouble *Entries)
+cdouble *HMatrix::GetEntries(int Row, const char *ColString, cdouble *Entries) const
 {
   /***************************************************************/
   /* parse column string *****************************************/
@@ -295,7 +295,7 @@ cdouble *HMatrix::GetEntries(int Row, const char *ColString, cdouble *Entries)
 /***************************************************************/
 /* RowColString is a string like "[8,2:2:4]"                   */
 /***************************************************************/ 
-std::unique_ptr<HMatrix> HMatrix::ExtractEntries(const char *RowColString)
+std::unique_ptr<HMatrix> HMatrix::ExtractEntries(const char *RowColString) const
 { 
   /***************************************************************/
   /* extract row and column index strings from first argument ****/
@@ -336,7 +336,7 @@ std::unique_ptr<HMatrix> HMatrix::ExtractEntries(const char *RowColString)
 /***************************************************************/
 HMatrix *HMatrix::DoGetEntries(int RowStart, int RowStop, int RowInc, int RowLen,
                                int ColStart, int ColStop, int ColInc, int ColLen,
-                               HMatrix *B, int RowOffset, int ColOffset)
+                               HMatrix *B, int RowOffset, int ColOffset) const
 {
   /*--------------------------------------------------------------*/
   /*- sanity checks on requested row/column swaths ---------------*/

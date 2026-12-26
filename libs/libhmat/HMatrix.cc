@@ -329,7 +329,7 @@ cdouble HMatrix::GetEntry(size_t nr, size_t nc) const
 
 }
 
-double HMatrix::GetEntryD(size_t nr, size_t nc)
+double HMatrix::GetEntryD(size_t nr, size_t nc) const
 {
   size_t Index;
 
@@ -347,7 +347,7 @@ double HMatrix::GetEntryD(size_t nr, size_t nc)
 /***************************************************************/
 /***************************************************************/
 /***************************************************************/
-cdouble HMatrix::GetTrace()
+cdouble HMatrix::GetTrace() const
 {
   if (NR!=NC)
    { Warn("GetTrace() called on non-square HMatrix");
@@ -360,7 +360,7 @@ cdouble HMatrix::GetTrace()
   return Trace;
 }
 
-double HMatrix::GetTraceD()
+double HMatrix::GetTraceD() const
 { return real(GetTrace()); }
 
 /***************************************************************/
@@ -448,6 +448,13 @@ void HMatrix::ScaleEntry(size_t nr, size_t nc, cdouble ScaleFactor)
 /* cdouble-valued array of elements for column #nc             */
 /***************************************************************/
 void *HMatrix::GetColumnPointer(size_t nc)
+{ if (DM)
+   return DM + nc*NR;
+  else
+   return ZM + nc*NR;
+}
+
+const void *HMatrix::GetColumnPointer(size_t nc) const
 { if (DM)
    return DM + nc*NR;
   else

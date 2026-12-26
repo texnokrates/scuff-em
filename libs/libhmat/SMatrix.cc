@@ -127,7 +127,7 @@ void SMatrix::Zero()
 /***************************************************************/
 /***************************************************************/
 /***************************************************************/
-int SMatrix::GetNNZ(int nr)
+int SMatrix::GetNNZ(int nr) const
 { 
   if (nr<0 || nr>=NR) return 0;
   return RowStart[nr+1] - RowStart[nr];
@@ -136,7 +136,7 @@ int SMatrix::GetNNZ(int nr)
 /***************************************************************/
 /***************************************************************/
 /***************************************************************/
-bool SMatrix::isNZ(int nr, int nc)
+bool SMatrix::isNZ(int nr, int nc) const
 { 
   if (nr<0 || nr>=NR) return false;
   for(int n=RowStart[nr]; n<RowStart[nr+1]; n++)
@@ -187,7 +187,7 @@ int SMatrix::GetRowEntries(int nr, int *pColIndices, void *NZEntries)
 /***************************************************************/
 /* return the given entry of the matrix                        */
 /***************************************************************/
-cdouble SMatrix::GetEntry(int nr, int nc)
+cdouble SMatrix::GetEntry(int nr, int nc) const
 { 
   if (nr<0 || nr>=NR || nc<0 || nc>=NC) return 0.0;
 

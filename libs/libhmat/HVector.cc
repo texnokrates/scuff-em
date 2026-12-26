@@ -180,19 +180,19 @@ void HVector::AddEntry(int n, double Entry)
    ZV[n] += cdouble(Entry,0.0);
 }
 
-cdouble HVector::GetEntry(int n)
+cdouble HVector::GetEntry(int n) const
 {
   if (RealComplex==LHM_REAL)
    return DV[n];
-  else 
+  else
    return ZV[n];
 }
 
-double HVector::GetEntryD(int n)
+double HVector::GetEntryD(int n) const
 {
   if (RealComplex==LHM_REAL)
    return DV[n];
-  else 
+  else
    return real(ZV[n]);
 }
 
@@ -229,7 +229,7 @@ void HVector::Zero()
 /***************************************************************/
 /* copy data from another vector *******************************/
 /***************************************************************/
-void HVector::Copy(HVector *V)
+void HVector::Copy(const HVector *V)
 {
   if ( V->N != N|| V->RealComplex!=RealComplex )
    { fprintf(stderr,"\n*\n* WARNING: %s:%i: vector properties mismatch (copy failed)\n*\n",__FILE__, __LINE__);
@@ -272,7 +272,7 @@ std::unique_ptr<HVector> LogSpace(double Min, double Max, int Num)
 /* concatenate two vectors, [V1; V2] in matlab notation.       */
 /* returns NULL if both vectors are NULL.                      */
 /***************************************************************/
-std::unique_ptr<HVector> Concat(HVector *V1, HVector *V2)
+std::unique_ptr<HVector> Concat(const HVector *V1, const HVector *V2)
 {
   if ( V1==nullptr && V2==nullptr )
    return nullptr;
