@@ -292,7 +292,7 @@ char *ParseMeshFile(char *MeshFileName, int MeshTag, char **MeshFileDir,
 /*-  If there was an error in parsing the section, the ErrMsg  -*/
 /*-   field points to an error message.                        -*/
 /*--------------------------------------------------------------*/
-RWGSurface::RWGSurface(FILE *f, const char *pLabel, int *LineNum, char *Keyword)
+RWGSurface::RWGSurface(FILE *f, const char *pLabel, int *LineNum, const char *Keyword)
 { 
   SurfaceZeta=nullptr;
   MeshTag=-1;
@@ -352,7 +352,7 @@ RWGSurface::RWGSurface(const char *MeshFile, int pMeshTag)
 /*--------------------------------------------------------------*/
 /*--------------------------------------------------------------*/
 /*--------------------------------------------------------------*/
-RWGSurface::RWGSurface(dVec VertexCoordinates, iVec PanelVertexIndices, char *pLabel)
+RWGSurface::RWGSurface(dVec VertexCoordinates, iVec PanelVertexIndices, const char *pLabel)
 { 
   if ( VertexCoordinates.size() % 3) 
    ErrExit("number of vertex coordinates must be a multiple of 3");
@@ -373,7 +373,7 @@ RWGSurface::RWGSurface(dVec VertexCoordinates, iVec PanelVertexIndices, char *pL
 /* Quadrilateral surface with corners at {X0 + n1*L1 + n2*L2 }  */
 /* (n1,n2 \in [0,1]) meshed with N1, N2 triangles.              */
 /*--------------------------------------------------------------*/
-RWGSurface::RWGSurface(dVec X0, dVec L1, dVec L2, int N1, int N2, char *pLabel)
+RWGSurface::RWGSurface(dVec X0, dVec L1, dVec L2, int N1, int N2, const char *pLabel)
 { 
   if ( X0.size()!=3 || L1.size()!=3 || L2.size()!=3 || N1==0 )
    { ErrMsg=vstrdup("invalid quadrilateral specified for RWGSurface");
@@ -822,7 +822,7 @@ void RWGSurface::UnTransform()
 /*--------------------------------------------------------------*/
 /*--------------------------------------------------------------*/
 /*--------------------------------------------------------------*/
-RWGEdge *RWGSurface::GetEdgeByIndex(int ne)
+RWGEdge *RWGSurface::GetEdgeByIndex(int ne) const
 { if ( 0<=ne && ne<NumEdges )
    return Edges[ne];
   else if ( (-ne+1) < NumHalfRWGEdges )

@@ -75,7 +75,7 @@ bool RWGGeometry::DisableCache=false;
 /* the exterior region; the modern way to do it would be to use a      */
 /* line like REGION Exterior MATERIAL SiC.                             */
 /***********************************************************************/
-void RWGGeometry::ProcessMEDIUMSection(FILE *f, char *FileName, int *LineNum)
+void RWGGeometry::ProcessMEDIUMSection(FILE *f, const char *FileName, int *LineNum)
 {
   char Line[MAXSTR];
   while( fgets(Line,MAXSTR,f) )
@@ -111,7 +111,7 @@ void RWGGeometry::ProcessMEDIUMSection(FILE *f, char *FileName, int *LineNum)
 /* this routine will hopefully vanish in the future as we      */
 /* increase support for all types of lattices.                 */
 /***************************************************************/
-void CheckLattice(HMatrix *LBasis)
+void CheckLattice(const HMatrix *LBasis)
 {
   int LDim = LBasis->NC;
 
@@ -140,7 +140,7 @@ void CheckLattice(HMatrix *LBasis)
 /* subroutine to parse the LATTICE...ENDLATTICE section in a .scuffgeo */
 /* file.                                                               */
 /***********************************************************************/
-void RWGGeometry::ProcessLATTICESection(FILE *f, char *FileName, int *LineNum)
+void RWGGeometry::ProcessLATTICESection(FILE *f, const char *FileName, int *LineNum)
 {
   char Line[MAXSTR];
   double LBV[3][3]={{0.0,0.0,0.0},{0.0,0.0,0.0},{0.0,0.0,0.0}};
@@ -965,7 +965,7 @@ RWGGeometry::~RWGGeometry()
 /*                                                             */
 /* if there was no such region, -1 is returned.                */
 /***************************************************************/
-int RWGGeometry::GetRegionByLabel(const char *Label)
+int RWGGeometry::GetRegionByLabel(const char *Label) const
 {
   if (Label==nullptr)
    return -1;
@@ -983,7 +983,7 @@ int RWGGeometry::GetRegionByLabel(const char *Label)
 /* the RWGSurface. If no corresponding RWGSurface was found,   */
 /* the return value is NULL and *pns is set to -1.             */
 /***************************************************************/
-RWGSurface *RWGGeometry::GetSurfaceByLabel(const char *Label, int *pns)
+RWGSurface *RWGGeometry::GetSurfaceByLabel(const char *Label, int *pns) const
 {
   if (pns) *pns=-1;
  
@@ -1046,7 +1046,7 @@ void RWGGeometry::UnTransform()
 /* geometry.                                                   */
 /* Returns 0 if the check passed, or an error message if not.  */
 /***************************************************************/
-char *RWGGeometry::CheckGTCList(const GTCList &GTCs)
+char *RWGGeometry::CheckGTCList(const GTCList &GTCs) const
 {
   for(unsigned nt=0; nt<GTCs.size(); nt++)
    for (unsigned ns=0; ns<GTCs[nt]->GTs.size(); ns++)
@@ -1063,7 +1063,7 @@ char *RWGGeometry::CheckGTCList(const GTCList &GTCs)
 /***************************************************************/
 /* Return the dimension of the linear system. ******************/
 /***************************************************************/
-int RWGGeometry::GetDimension()
+int RWGGeometry::GetDimension() const
 { return TotalBFs; }
 
 /***************************************************************/

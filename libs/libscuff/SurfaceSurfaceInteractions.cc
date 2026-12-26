@@ -59,7 +59,7 @@ namespace scuff {
 /* contributions of surface currents on the two surfaces to    */
 /* fields in those regions.                                    */
 /***************************************************************/
-int CountCommonRegions(RWGSurface *Sa, RWGSurface *Sb, 
+int CountCommonRegions(const RWGSurface *Sa, const RWGSurface *Sb, 
                        int CommonRegionIndices[2], double Signs[2])
 {
   int NumCommonRegions=0;

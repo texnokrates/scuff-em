@@ -122,7 +122,7 @@ class FIBBICache
 public:
 
    // class methods 
-   FIBBICache(char *MeshFileName);
+   FIBBICache(const char *MeshFileName);
    ~FIBBICache();
 
    void GetFIBBIData(RWGSurface *SA, int neA,
@@ -145,7 +145,7 @@ public:
 /*--------------------------------------------------------------*/
 /*- class constructor                                          -*/
 /*--------------------------------------------------------------*/
-FIBBICache::FIBBICache(char *MeshFileName)
+FIBBICache::FIBBICache(const char *MeshFileName)
 {
   Hits=Misses=0;
 
@@ -506,7 +506,7 @@ int FIBBICache::Size(int *pHits, int *pMisses)
 /* other code files don't need to know how the cache is        */
 /* implemented                                                 */
 /***************************************************************/
-void *CreateFIBBICache(char *MeshFileName)
+void *CreateFIBBICache(const char *MeshFileName)
  { FIBBICache *Cache = new FIBBICache(MeshFileName);
    return (void *)Cache;
  }

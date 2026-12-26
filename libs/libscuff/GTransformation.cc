@@ -341,7 +341,7 @@ void GTransformation::UnApplyRotation(const double X[3], double XP[3]) const {
 /***************************************************************/
 /***************************************************************/
 /***************************************************************/
-bool GTransformation::IsIdentity(double LengthScale, double Tol)
+bool GTransformation::IsIdentity(double LengthScale, double Tol) const
 {
   double LengthTol = Tol*LengthScale;
 
@@ -354,7 +354,7 @@ bool GTransformation::IsIdentity(double LengthScale, double Tol)
          );
 }
 
-bool GTransformation::IsIdentical(const GTransformation GT, double LengthScale, double Tol)
+bool GTransformation::IsIdentical(const GTransformation &GT, double LengthScale, double Tol) const
 { 
   // simpler, non-speed-optimized approach:
   // GTransformation Delta = (*this) - GT; return Delta.IsIdentity();

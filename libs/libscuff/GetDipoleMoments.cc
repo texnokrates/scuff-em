@@ -341,7 +341,7 @@ cdouble RWGGeometry::GetPlaneWaveAmplitude(cdouble Omega, double *kBloch, HVecto
 }
 
 cdouble RWGGeometry::GetPlaneWaveAmplitude(cdouble Omega, double *kBloch, HVector *KNVector,
-                                           cdouble E0[3], double nHat[3], char *RegionLabel,
+                                           cdouble E0[3], double nHat[3], const char *RegionLabel,
                                            cdouble *Terms)
 {
   // create a plane wave with the specified polarization and direction
@@ -360,7 +360,7 @@ cdouble RWGGeometry::GetPlaneWaveAmplitude(cdouble Omega, HVector *KNVector,
 
 
 cdouble RWGGeometry::GetPlaneWaveAmplitude(cdouble Omega, HVector *KNVector,
-                                           cdouble E0[3], double nHat[3], char *RegionLabel,
+                                           cdouble E0[3], double nHat[3], const char *RegionLabel,
                                            cdouble *Terms)
 { return GetPlaneWaveAmplitude(Omega, 0, KNVector, E0, nHat, RegionLabel, Terms); }
 

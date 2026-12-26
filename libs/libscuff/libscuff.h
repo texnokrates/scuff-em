@@ -183,7 +183,7 @@ class RWGSurface
    /** main constructor entry point: construct from 'OBJECT...ENDOBJECT'
        or SURFACE...ENDSURFACE section in a .scuffgeo file
     */
-   RWGSurface(FILE *f, const char *Label, int *LineNum, char *Keyword);
+   RWGSurface(FILE *f, const char *Label, int *LineNum, const char *Keyword);
 
    /** alternative constructor entry points that define an RWGSurface
        which exists independently of any RWGGeometry structure. This
@@ -192,8 +192,8 @@ class RWGSurface
        low-level computations at the level of individual panels/edges.
     */
    RWGSurface(const char *MeshFile, int MeshTag=-1);
-   RWGSurface(dVec VertexCoordinates, iVec PanelVertexIndices, char *pLabel=nullptr);
-   RWGSurface(dVec X0, dVec L1, dVec L2, int N1, int N2=0, char *pLabel=nullptr);
+   RWGSurface(dVec VertexCoordinates, iVec PanelVertexIndices, const char *pLabel=nullptr);
+   RWGSurface(dVec X0, dVec L1, dVec L2, int N1, int N2=0, const char *pLabel=nullptr);
 
    /* destructor */
    ~RWGSurface();
@@ -347,7 +347,7 @@ class RWGSurface
    /*--------------------------------------------------------------*/ 
    /*- private class methods --------------------------------------*/ 
    /*--------------------------------------------------------------*/ 
-   RWGEdge *GetEdgeByIndex(int ne);
+   RWGEdge *GetEdgeByIndex(int ne) const;
 
    /** constructor helper subroutines
     */
@@ -499,9 +499,9 @@ class RWGGeometry
    cdouble GetPlaneWaveAmplitude(cdouble Omega, double *kBloch, HVector *KNVector, PlaneWave *PW, cdouble *Terms=nullptr);
    cdouble GetPlaneWaveAmplitude(cdouble Omega, HVector *KNVector, PlaneWave *PW, cdouble *Terms=nullptr);
    cdouble GetPlaneWaveAmplitude(cdouble Omega, double *kBloch, HVector *KNVector,
-                                 cdouble E0[3], double nHat[3], char *RegionLabel=nullptr, cdouble *Terms=nullptr);
+                                 cdouble E0[3], double nHat[3], const char *RegionLabel=nullptr, cdouble *Terms=nullptr);
    cdouble GetPlaneWaveAmplitude(cdouble Omega, HVector *KNVector,
-                                 cdouble E0[3], double nHat[3], char *RegionLabel=nullptr, cdouble *Terms=nullptr);
+                                 cdouble E0[3], double nHat[3], const char *RegionLabel=nullptr, cdouble *Terms=nullptr);
 
    /** electric and magnetic dipole moments.  The allocating form
        returns a newly allocated NumSurfacesx6 matrix; the filling
@@ -557,9 +557,9 @@ class RWGGeometry
 
    /** some simple utility functions
     */
-   int GetDimension();
-   int GetRegionByLabel(const char *Label);
-   RWGSurface *GetSurfaceByLabel(const char *Label, int *pns=nullptr);
+   int GetDimension() const;
+   int GetRegionByLabel(const char *Label) const;
+   RWGSurface *GetSurfaceByLabel(const char *Label, int *pns=nullptr) const;
    int GetRegionIndex(const double X[3]); // index of region containing X
    int PointInRegion(int RegionIndex, const double X[3]); 
 
@@ -567,7 +567,7 @@ class RWGGeometry
     */
    void Transform(GTComplex *GTC);
    void UnTransform();
-   char *CheckGTCList(const GTCList &GTCs);
+   char *CheckGTCList(const GTCList &GTCs) const;
 
    /*--------------------------------------------------------------------*/
    /*- class methods intended for internal use only, i.e. which          */
@@ -575,8 +575,8 @@ class RWGGeometry
    /*--------------------------------------------------------------------*/
 //private: 
    // constructor helper functions
-   void ProcessMEDIUMSection(FILE *f, char *FileName, int *LineNum);
-   void ProcessLATTICESection(FILE *f, char *FileName, int *LineNum);
+   void ProcessMEDIUMSection(FILE *f, const char *FileName, int *LineNum);
+   void ProcessLATTICESection(FILE *f, const char *FileName, int *LineNum);
    void AddRegion(char *RegionLabel, char *MaterialName, int LineNum);
    void InitPBCData();
    void DetectMultiMaterialJunctions();
@@ -734,7 +734,7 @@ class RWGGeometry
 /** non-class methods that operate on RWGPanels and RWGSurfaces
  */
 /***************************************************************/
-int CountCommonRegions(RWGSurface *Sa, RWGSurface *Sb, 
+int CountCommonRegions(const RWGSurface *Sa, const RWGSurface *Sb,
                        int CommonRegionIndices[2], double Signs[2]);
 
 /** routines for creating the 'Gamma Matrix' used for torque calculations
@@ -747,7 +747,7 @@ void CreateGammaMatrix(double Theta, double Phi, double *GammaMatrix);
 /***************************************************************/
 /***************************************************************/
 /***************************************************************/
-void *CreateFIBBICache(char *MeshFileName);
+void *CreateFIBBICache(const char *MeshFileName);
 void DestroyFIBBICache(void *pCache);
 int GetFIBBICacheSize(void *pCache, int *pHits, int *pMisses);
 void StoreFIBBICache(void *pCache, const char *MeshFileName);
@@ -760,7 +760,7 @@ void GetFIBBIData(void *pCache,
 /*--------------------------------------------------------------*/
 void PreloadCache(const char *FileName);
 void StoreCache(const char *FileName);
-void CheckLattice(HMatrix *LBasis);
+void CheckLattice(const HMatrix *LBasis);
 
 std::unique_ptr<HMatrix> MakeMeshPlot(MeshDataFunc MDFunc, void *UserData,
                       const char *MeshFile, const char *TransFile=nullptr,
